@@ -10,43 +10,41 @@ altitudes:
 
 ```
 <wiki>/
-├── map.md            entrypoint: every file, with a description of what is in it
-├── conventions.md    the contract: identifiers, citations, confidence, staleness
-├── index.json        machine mirror of map.md
-├── graph.json        cross-project interface and capability graph
-├── open-questions.md what could not be derived, and what was searched
-├── products/<p>/     inferred from projects, cites them, states no facts of its own
-└── projects/<p>/     the source of truth, anchored to files at pinned commits
-    ├── architecture/ how it is built
-    └── product/      what it does and what it costs
+├── map.json            the meta model: every file, its id, and what it links to
+├── README.md           entrypoint for readers
+├── architecture.md     which project calls which, across the organization
+├── open-questions.md   what could not be derived, and what was searched
+├── products/<slug>/    overview.md  capability-map.md  gaps.md
+└── projects/<slug>/    overview.md  architecture.md  interfaces.md  product.md
 ```
 
 Two audiences, two contracts. A **coding agent** runs the skill to generate the wiki. **Other
 agents read the wiki directly**, with no access to the skill - so the wiki carries its own
-read protocol rather than assuming one.
+entrypoint rather than assuming one.
 
 ### What it does that per-repository tools do not
 
-- **Joins repository A's outbound calls to repository B's inbound surface.** Interface ids are
-  content-addressed from a normalized match key, so a consumer and a provider of the same
-  endpoint arrive at the same id without their workers ever communicating.
-- **Reports what did not match.** Calls resolving to nothing, interfaces nobody calls, links
-  with two equally plausible targets, limits that contradict each other across a product. None
-  of it is visible from inside a single repository.
-- **Groups capabilities across repositories without matching names.** A storefront calls it
-  "checkout", the service behind it calls it "place order"; clustering unions on shared
-  interfaces instead, and flags any cluster held together by a single record.
+- **Connects repository A's outbound calls to repository B's inbound surface.** Paths are
+  normalized on both sides before comparing, so a gateway prefix or an environment-templated base
+  URL does not hide a real dependency.
+- **Reports what did not connect.** Calls resolving to nothing, interfaces nobody calls, links with
+  two equally plausible targets, calls too dynamic to read statically. None of it is visible from
+  inside a single repository.
+- **Separates what is proven from what is inferred.** Project documents cite a file and a line
+  range in a clone at a pinned commit. Product documents cite project documents and may not cite
+  code at all - `validate.sh` fails the build if one does.
 
 ### Cohesion
 
-No fact enters the wiki unless it is derivable from a repository. Product documents cite
-project documents; project documents cite a file, a line range and a commit. `lint_wiki.sh`
-walks that graph and fails on any claim that does not terminate at code or a declared human
-attestation - so the guarantee is enforced rather than intended.
+Three frontmatter fields on every file - `id`, `summary`, `sources` - and one `map.json` that
+indexes all of them. `scripts/validate.sh` checks that the map and the filesystem agree in both
+directions, that every id matches the path it sits at, and that every citation resolves. Thirteen
+checks, each one a failure that reads as success when nobody looks for it.
 
-Line numbers are produced by `rg --json` and selected by workers from an evidence pack. A
-worker never authors a coordinate, which is what makes a fabricated citation structurally
-impossible rather than merely discouraged.
+**Exactly one sub-agent runs at a time.** That single constraint is what removes the ledger, the
+digests, the content-addressed ids and the cross-repository join an earlier version needed:
+project *N*'s agent resolves its calls by reading the interface documents projects *1..N-1* already
+wrote.
 
 ### Install
 
@@ -55,12 +53,12 @@ from GitHub — no local clone needed, run from the root of the git repository y
 
 ```bash
 # macOS / Linux
-curl -fsSL https://raw.githubusercontent.com/emilianomonbuilders/builders-os-skills/main/installers/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/emilianomonbuilders/builders-os-skills/main/src/installers/install.sh | bash
 ```
 
 ```powershell
 # Windows
-irm https://raw.githubusercontent.com/emilianomonbuilders/builders-os-skills/main/installers/install.ps1 | iex
+irm https://raw.githubusercontent.com/emilianomonbuilders/builders-os-skills/main/src/installers/install.ps1 | iex
 ```
 
 Every choice is an interactive prompt — there are no flags to script or skip them, other than
@@ -95,7 +93,7 @@ but always show the checklist and require you to confirm it, never picking silen
 - **production** — the `main` branch on GitHub (same as the default, non-`--dev-mode` flow).
 - **homolog** — the `release` branch on GitHub, for testing pre-release changes.
 - **local** — this script's own checkout, no network calls at all. Only works when the script is
-  a real local file (`./installers/install.sh --dev-mode`), not piped via `curl | bash` /
+  a real local file (`./src/installers/install.sh --dev-mode`), not piped via `curl | bash` /
   `irm | iex` — there's no script path to resolve against in that case, and the installer will
   say so rather than silently reading the wrong directory.
 
@@ -119,10 +117,9 @@ there is no bare `/<name>` shorthand.
 Re-running the installer overwrites the target skill directory cleanly; it's installer-managed,
 so don't hand-edit it in the target repo.
 
-Dependencies for actually running a skill's scripts vary per skill — wikify requires `git`
-2.27+, `jq` 1.6+, `rg` 13+, `curl`, plus `gh`, `glab` or `az` per provider.
-`scripts/preflight.sh` reports what is missing and, with `--install` and your consent, installs
-it. No Python or Node runtime is needed; the scripts are POSIX shell and run under `dash`.
+Dependencies vary per skill — wikify requires `git` 2.27+, `jq` 1.6+, and one of `gh`, `glab` or
+`az` per provider. Its preflight step reports what is missing and, with your consent, installs it.
+No Python or Node runtime is needed; `validate.sh` is POSIX shell and runs under `dash`.
 
 #### Developing this repo
 
@@ -130,7 +127,7 @@ To exercise the real installer against a local checkout, with no network calls a
 push first, run it with `--dev-mode` and choose `[3] local` at the source prompt:
 
 ```bash
-./installers/install.sh --dev-mode
+./src/installers/install.sh --dev-mode
 ```
 
 Or, for a zero-dependency manual copy (`.claude/skills/` is gitignored, so this is disposable):
@@ -139,37 +136,18 @@ Or, for a zero-dependency manual copy (`.claude/skills/` is gitignored, so this 
 cp -R src/skills/wiki .claude/skills/wikify
 ```
 
-### Try it
-
-```bash
-src/skills/wiki/scripts/join_interfaces.sh      --wiki examples/wiki-sample
-src/skills/wiki/scripts/cluster_capabilities.sh --wiki examples/wiki-sample
-src/skills/wiki/scripts/gen_product_docs.sh     --wiki examples/wiki-sample
-src/skills/wiki/scripts/gen_map.sh              --wiki examples/wiki-sample
-src/skills/wiki/scripts/lint_wiki.sh            --wiki examples/wiki-sample
-```
-
-`examples/wiki-sample` is a two-repository fixture where a storefront calls a payments service.
-It exercises the join, the capability clustering, and the gap detection, and it is what the
-negative tests mutate.
-
 ### Layout
 
 ```
 src/skills/wiki/
-├── SKILL.md              the operating manual, and the only file the agent loads up front
-├── catalog.json          which documents apply, and the signal gating each
-├── references/           loaded on demand
-│   ├── wiki-contract.md  the data contract; conventions.md is rendered from it
-│   ├── meta-model.md     entities, the match key, the suffix ladder, capability clustering
-│   ├── doc-catalog.md    what each document kind is for
-│   ├── worker-briefs.md  what a worker is given and must return
-│   └── provider-cookbook.md
-└── scripts/              POSIX sh + jq
-    └── lib/
-        ├── common.sh     frontmatter and fence parsing, ids, atomic writes
-        └── wikify.jq     normalization, the join, closure walk, mermaid, clustering
+├── SKILL.md                     the operating manual, and the only file the agent loads up front
+├── references/                  loaded on demand
+│   ├── expected-output.md       every file the wiki contains, with its meta model in the tree
+│   ├── workflow.md              the seven steps; preflight and discovery in detail
+│   └── scripts.md               what validate.sh checks, and why each check exists
+└── scripts/
+    └── validate.sh              does map.json describe the wiki that is actually on disk?
 ```
 
-Installers live at `installers/install.sh` (macOS/Linux) and `installers/install.ps1`
+Installers live at `src/installers/install.sh` (macOS/Linux) and `src/installers/install.ps1`
 (Windows) — see [Install](#install) above.

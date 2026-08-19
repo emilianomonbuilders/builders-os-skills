@@ -1,1 +1,0 @@
-{"project_id":"prj.gh1002","kind":"timeout","subject":"if.9f8b02f0404f","value":2,"unit":"s","scope":"outbound-call","evidence":{"path":"src/clients/payments.ts","lines":"12-12","anchor":"1b2c3d4e5f607182"}}

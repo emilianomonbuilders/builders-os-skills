@@ -1,5 +1,0 @@
-flowchart LR
-  prj_gh1001["acme-payments"]
-  prj_gh1002["acme-web"]
-  prj_gh1002 -->|http get /v2/users/:id/orders| prj_gh1001
-  prj_gh1002 -->|http post /charges| prj_gh1001

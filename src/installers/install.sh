@@ -110,7 +110,7 @@ resolve_local_skills_root() {
   local script_dir
   script_dir="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)" ||
     die "--dev-mode requires running install.sh as a local file (not via curl | bash)."
-  SKILLS_ROOT="$(CDPATH='' cd -- "$script_dir/../src/skills" 2>/dev/null && pwd)" ||
+  SKILLS_ROOT="$(CDPATH='' cd -- "$script_dir/../skills" 2>/dev/null && pwd)" ||
     die "src/skills not found next to the installer script ($script_dir/..) — is this running from a checkout of $OWNER/$REPO?"
 }
 

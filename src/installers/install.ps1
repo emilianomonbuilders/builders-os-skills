@@ -115,7 +115,7 @@ function Resolve-LocalSkillsRoot {
   if (-not $PSScriptRoot) {
     Die '-DevMode requires running install.ps1 from a local file (not via irm | iex).'
   }
-  $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\src\skills'))
+  $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\skills'))
   if (-not (Test-Path $root)) {
     Die "src/skills not found next to the installer script ($root) — is this running from a checkout of $Owner/$Repo?"
   }

@@ -1,5 +1,3 @@
-examples/wiki-sample/_state/clones/
-*.wikify-tmp.*
-*.wikify-new
+.buildersos/
 /.claude/skills/
 .DS_Store
