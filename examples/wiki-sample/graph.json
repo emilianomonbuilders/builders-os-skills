@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "generated_at": "2026-08-19T12:33:07Z",
+  "wikify": "0.1.0",
+  "counts": {
+    "projects": 2,
+    "provides": 3,
+    "consumes": 4,
+    "matched": 2,
+    "weak": 0,
+    "ambiguous": 0,
+    "dangling": 1,
+    "generic": 1,
+    "opaque": 0,
+    "unclaimed": 0
+  },
+  "nodes": [
+    {
+      "id": "prj.gh1001",
+      "label": "acme-payments",
+      "product": "prd.checkout",
+      "family": "fam.commerce"
+    },
+    {
+      "id": "prj.gh1002",
+      "label": "acme-web",
+      "product": "prd.checkout",
+      "family": "fam.commerce"
+    }
+  ],
+  "interfaces": [
+    {
+      "iface_id": "if.6bc749a35548",
+      "project_id": "prj.gh1001",
+      "kind": "http",
+      "method": "GET",
+      "path": "/v2/users/{id}/orders",
+      "auth": "bearer",
+      "match_key": "http|get|/v2/users/{p}/orders",
+      "evidence": {
+        "path": "internal/http/router.go",
+        "lines": "52-52",
+        "anchor": "be31c0a49f7d2e18"
+      }
+    },
+    {
+      "iface_id": "if.9f8b02f0404f",
+      "project_id": "prj.gh1001",
+      "kind": "http",
+      "method": "POST",
+      "path": "/v2/charges",
+      "auth": "bearer",
+      "match_key": "http|post|/v2/charges",
+      "evidence": {
+        "path": "internal/http/router.go",
+        "lines": "53-53",
+        "anchor": "cc41d0b5a08e3f29"
+      }
+    },
+    {
+      "iface_id": "if.db0283cc111c",
+      "project_id": "prj.gh1001",
+      "kind": "http",
+      "method": "GET",
+      "path": "/health",
+      "auth": "public",
+      "match_key": "http|get|/health",
+      "evidence": {
+        "path": "internal/http/router.go",
+        "lines": "49-49",
+        "anchor": "aa00110022003300"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "ce.gh1002.0001",
+      "from": "prj.gh1002",
+      "to": "prj.gh1001",
+      "match_key": "http|get|/v2/users/{p}/orders",
+      "provider_key": "http|get|/v2/users/{p}/orders",
+      "cost": 1,
+      "status": "matched",
+      "confidence": "medium",
+      "kind": "http",
+      "evidence": {
+        "path": "src/clients/payments.ts",
+        "lines": "31-33",
+        "anchor": "c0de91b7a4f30012"
+      },
+      "iface_id": "if.6bc749a35548"
+    },
+    {
+      "edge_id": "ce.gh1002.0002",
+      "from": "prj.gh1002",
+      "to": "prj.gh1001",
+      "match_key": "http|post|/charges",
+      "provider_key": "http|post|/v2/charges",
+      "cost": 1,
+      "status": "matched",
+      "confidence": "medium",
+      "kind": "http",
+      "evidence": {
+        "path": "src/clients/payments.ts",
+        "lines": "41-44",
+        "anchor": "d1ef02c8b5041123"
+      },
+      "iface_id": "if.9f8b02f0404f"
+    }
+  ],
+  "ambiguous": [],
+  "dangling": [
+    {
+      "edge_id": "ce.gh1002.0003",
+      "from": "prj.gh1002",
+      "to": null,
+      "status": "dangling",
+      "raw": "https://api.stripe.com/v1/tokens",
+      "kind": "http",
+      "evidence": {
+        "path": "src/clients/stripe.ts",
+        "lines": "12-14",
+        "anchor": "e2fa13d9c6152234"
+      },
+      "iface_id": null
+    }
+  ],
+  "generic": [
+    {
+      "edge_id": "ce.gh1002.0004",
+      "from": "prj.gh1002",
+      "to": null,
+      "status": "generic",
+      "raw": "/health",
+      "kind": "http",
+      "evidence": {
+        "path": "src/health.ts",
+        "lines": "3-3",
+        "anchor": "f30b24ead7263345"
+      },
+      "iface_id": null
+    }
+  ],
+  "opaque": [],
+  "unclaimed": []
+}

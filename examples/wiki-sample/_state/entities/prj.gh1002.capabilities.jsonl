@@ -1,0 +1,2 @@
+{"project_id":"prj.gh1002","name":"Checkout","verb":"place","object":"order","actor":"customer","surface":"ui","confidence":"high","interfaces":["if.9f8b02f0404f"],"flags":["checkout_v2"],"evidence":{"path":"src/pages/Checkout.tsx","lines":"88-140","anchor":"77aa01bc9e3f4d02"}}
+{"project_id":"prj.gh1002","name":"View order history","verb":"view","object":"orders","actor":"customer","surface":"ui","confidence":"high","interfaces":["if.6bc749a35548"],"evidence":{"path":"src/pages/Orders.tsx","lines":"20-58","anchor":"88bb12cd0f405e13"}}
