@@ -13,8 +13,12 @@ pointing at a file in a clone at a pinned commit. `products/` describes what the
 offers, derived from those project documents and citing them. `map.json` is the meta model that
 ties every file to every other one.
 
+Everything it writes lives under `<repo-root>/wiki/`, so generated documentation never mixes with
+the host repository's own files. Re-runs are incremental: each one re-clones every repository, diffs
+it against the snapshot the wiki already describes, and edits only what moved.
+
 The wiki is read by **other agents that will never see this skill**, so it carries its own
-entrypoint: `README.md` explains how to read it, and `map.json` is machine-readable.
+entrypoint: `wiki/README.md` explains how to read it, and `wiki/map.json` is machine-readable.
 
 ## Read these
 
@@ -39,23 +43,29 @@ no cross-repository join to debug.
 
 ```
 - [ ] 1  Preflight   where am I, what is installed, what am I authorized to see
-- [ ] 2  Discovery   enumerate, clone, map intra-architecture and interdependencies
+- [ ] 2  Discovery   enumerate, clone both snapshots, diff them, map the architecture
 - [ ] 3  Taxonomy    group projects into products
-- [ ] 4  Projects    one sub-agent per project, one at a time
-- [ ] 5  Products    one sub-agent per product, one at a time
-- [ ] 6  Root        architecture.md, open-questions.md, README.md, finalize map.json
-- [ ] 7  Validate    scripts/validate.sh must exit 0, then commit and open the PR
+- [ ] 4  Projects    one sub-agent per project, one at a time, focused by the diff
+- [ ] 5  Products    only once every project is done. One sub-agent per product
+- [ ] 6  Root        architecture.md, open-questions.md, README.md
+- [ ] 7  Record      validate, record the hashes, verify them, commit
+- [ ] 8  Review      a fresh agent reviews adversarially; then the PR
 ```
 
+Six scripts do the parts that must not be improvised — `clone-next.sh`, `clone-last.sh`,
+`diff-snapshots.sh`, `record-hashes.sh`, `verify-hashes.sh`, `validate.sh`. Run them; a commit hash
+or a coverage number you type instead is well-formed and wrong.
+
 Steps 1 and 2 are the ones that decide whether the run is worth anything, and
-[workflow.md](workflow.md) expands both. In short: stop rather than proceed on partial access or a
-missing tool, ask for what you cannot derive, get `.buildersos/` into `.gitignore` before cloning
-anything, and finish discovery with a complete `map.json` skeleton before writing a single document.
+[references/workflow.md](references/workflow.md) expands both. In short: stop rather than proceed on
+partial access or a missing tool, ask for what you cannot derive, get `.buildersos/` into
+`.gitignore` before cloning anything, and finish discovery with a complete `wiki/map.json` skeleton
+and a diff per project before writing a single document.
 
 ## What the output looks like
 
 ```
-<wiki>/
+<repo-root>/wiki/
 ├── map.json            the meta model: every file, its id, and what it links to
 ├── README.md           entrypoint for readers
 ├── architecture.md     which project calls which, across the organization
@@ -64,8 +74,10 @@ anything, and finish discovery with a complete `map.json` skeleton before writin
 └── projects/<slug>/    overview.md  architecture.md  interfaces.md  product.md
 ```
 
-A fixed set of files, three frontmatter fields on each — `id`, `summary`, `sources` — and
-`.buildersos/wikify/clones/` for the shallow clones, gitignored.
+A fixed set of files, three frontmatter fields on each — `id`, `summary`, `sources`. The clones live
+at `.buildersos/wikify/clones/{last,next}/<slug>` and are gitignored, so the commit each document was
+generated from is recorded in `<repo-root>/scripts/last-clones-hashes.sh`. That record and one
+`.gitignore` line are the only things this skill writes outside `wiki/`.
 [expected-output.md](references/expected-output.md) has the meta model of every one of them.
 
 ## Gotchas
@@ -83,9 +95,9 @@ Each of these is a failure that has already happened in tools of this kind.
 - **Never document generated code as intent.** A `*_pb.go` or `.generated.*` file says what a
   generator emitted, not what anyone decided. Cite the generator's config, or raise a question.
 
-- **Do not traverse the wiki itself, or this skill's source repo.** Exclude the wiki root, anything
-  holding a `map.json`, and `buildersos-helper-skills`. Without this, the second run starts
-  documenting the documentation.
+- **Do not traverse the wiki itself, or this skill's source repo.** Exclude the host repository,
+  anything holding a `wiki/map.json`, and `buildersos-helper-skills`. Without this, the second run
+  starts documenting the documentation.
 
 - **A tie is never resolved by picking the first candidate.** Two plausible providers for one call
   means the answer is unknown: list both and ask. The usual cause is a service and the starter kit
@@ -93,6 +105,10 @@ Each of these is a failure that has already happened in tools of this kind.
 
 - **A dynamic call is a finding, not a gap.** A target that cannot be resolved statically is
   recorded as unresolved and raised as a question. Never guessed, never dropped.
+
+- **A citation into a changed file is stale even when the line number still resolves.** On a refresh,
+  every entry in the diff's `stale_sources` is re-derived from the new tree. A line that still parses
+  is a coincidence with the right shape, not a verified citation.
 
 - **An empty required section is filled with the absence, not deleted.** "No tests exist, and here
   is where they were looked for" is a finding. A missing section is indistinguishable from a section
@@ -107,5 +123,6 @@ Each of these is a failure that has already happened in tools of this kind.
 ## Dependencies
 
 `git` 2.27+ (shallow and partial clone), `jq` 1.6+, and one of `gh`, `glab`, or `az` with the
-`azure-devops` extension per scope. No Python or Node runtime: `validate.sh` is POSIX shell and runs
-under `dash` as well as `bash`.
+`azure-devops` extension per scope — the provider CLI is for enumeration only; branch discovery and
+cloning are plain git. No Python or Node runtime: the scripts are POSIX shell and run under `dash` as
+well as `bash`.

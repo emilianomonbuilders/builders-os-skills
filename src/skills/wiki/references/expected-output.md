@@ -4,6 +4,17 @@ Everything wikify writes, at three levels: **root**, **products/**, **projects/*
 of each file sits directly under its line in the tree — one place to look, so a description and a
 schema cannot drift apart.
 
+**The wiki root is `<repo-root>/wiki/`.** Every path in this document, and every key in `map.json`
+`files`, is relative to that directory. A target repository's own `README.md` is not this skill's to
+overwrite, and generated documentation sitting next to a repository's own files is indistinguishable
+from it.
+
+Exactly two things are written above the wiki root, both committed, both named here so neither is a
+surprise: one `.buildersos/` line in `.gitignore`, and
+`<repo-root>/scripts/last-clones-hashes.sh` — the record of which commit each project's
+documentation was generated from. The clones are gitignored, so without that file the commits this
+wiki cites cannot be obtained by anyone.
+
 Two rules hold everywhere:
 
 - **A fixed set of files.** No file is conditional. A document with nothing to report keeps its
@@ -38,7 +49,7 @@ live at the project level, where a clone and a commit back them.
 ## Root
 
 ```
-<wiki>/
+<repo-root>/wiki/
 │
 ├── map.json ──────────────────────────────────────────────────────────────────────
 │     The meta model. Every file, every id, every relationship. No frontmatter —
@@ -215,8 +226,9 @@ there is no second state directory to keep in sync.
       "repo": {
         "provider": "github",
         "url": "git@github.com:acme/payments-api.git",
-        "sha": "9c1f0a3e2b7d4f8a1c0e5b3d9a6f2e8c4b1d7a30",
-        "clone": ".buildersos/wikify/clones/payments-api"
+        "default_branch": "trunk",
+        "sha": "a7b2e1f09c3d5a8b4e2f7c1d0a9b8e6f5c4d3b2a",
+        "baseline_sha": "9c1f0a3e2b7d4f8a1c0e5b3d9a6f2e8c4b1d7a30"
       }
     }
   },
@@ -245,6 +257,8 @@ there is no second state directory to keep in sync.
 |---|---|---|
 | `products` | product slug → its id and the projects that deliver it | the product-to-project edge, curated by a human, never inferred from a call graph |
 | `projects` | project slug → its id, its product, and the repo it was read from | `repo.sha` is what every project-level `sources` entry resolves against |
+| `repo.default_branch` | the branch the tip was taken from | Discovered per repository, never assumed. A repository whose default is `master`, `develop` or `trunk` would otherwise be read at the wrong branch, or at one that does not exist |
+| `repo.baseline_sha` | the commit the previous run described | What this run diffed against, `null` on a first run. It makes a published wiki self-describing about its own increment |
 | `relationships` | one entry per cross-project edge | the interdependency map. Authored during discovery, refined by each project's agent, rendered as `wiki.architecture` |
 | `files` | path → id, summary, links | the index. `links` are the ids this file points at, in either direction |
 | `unassigned` | projects deliberately left out of every product | a repository nobody noticed and one deliberately excluded must not produce the same file |
@@ -253,15 +267,51 @@ there is no second state directory to keep in sync.
 `confidence` on a relationship is `high` when a literal path was read on both sides, `low` when
 either side is environment-templated, dynamic, or matched only on a path suffix.
 
+### What each path is relative to
+
+`map.json` sits inside the wiki root, and the clones sit one level above it, so the paths it holds
+do not share a single base. A relative path with an unstated base is the kind of thing that
+silently resolves to nothing, so the bases are stated:
+
+| Path | Relative to |
+|---|---|
+| every key in `files` | the **wiki root** — `projects/payments-api/interfaces.md`, never `wiki/projects/...` |
+| every `sources` entry in a project document | that project's **clone root** — `internal/http/router.go:48-61` |
+| the clones themselves | the **repository root**, by convention rather than by a recorded field (below) |
+
+The `wiki.` id prefix is a namespace, not the folder name. Ids stay `wiki.readme`, `prd.*` and
+`prj.*` whatever the output directory is called, and no id or `files` key carries a `wiki/` segment.
+
+### The two snapshots
+
+Clone paths are a fixed convention, not a field in `map.json`. A recorded path would mean one thing
+mid-run and another after it, and a field whose meaning changes halfway through a run is a bug
+waiting to be written against it.
+
+```
+<repo-root>/.buildersos/                      gitignored, disposable, never committed
+└── wikify/
+    ├── clones/
+    │   ├── last/<slug>/    the tree the documents on disk describe  (repo.baseline_sha)
+    │   └── next/<slug>/    the tree this run analyzes               (repo.sha)
+    └── diff/<slug>.json    what moved between them, and which citations went stale
+```
+
+`last` is rebuilt from `<repo-root>/scripts/last-clones-hashes.sh` whenever it is missing, which is
+what makes an incremental run possible on a machine that has never seen this wiki before.
+
 ### Path and id agree, both directions
 
-| Path | Id |
-|---|---|
-| `README.md` | `wiki.readme` |
-| `architecture.md` | `wiki.architecture` |
-| `open-questions.md` | `wiki.open-questions` |
-| `products/<s>/capability-map.md` | `prd.<s>.capability-map` |
-| `projects/<s>/interfaces.md` | `prj.<s>.interfaces` |
+The middle column is what `map.json` and every citation use; the first is where the file actually
+sits. Mixing the two up is the easiest mistake here, so both are shown.
+
+| On disk | `files` key | Id |
+|---|---|---|
+| `wiki/README.md` | `README.md` | `wiki.readme` |
+| `wiki/architecture.md` | `architecture.md` | `wiki.architecture` |
+| `wiki/open-questions.md` | `open-questions.md` | `wiki.open-questions` |
+| `wiki/products/<s>/capability-map.md` | `products/<s>/capability-map.md` | `prd.<s>.capability-map` |
+| `wiki/projects/<s>/interfaces.md` | `projects/<s>/interfaces.md` | `prj.<s>.interfaces` |
 
 Grammar: `^(wiki|prd|prj)\.[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)?$`. Slugs are the directory names, so
 a rename moves the directory, the id and the `map.json` key together — and

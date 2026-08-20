@@ -2,7 +2,7 @@
 # validate.sh - check a wikify wiki against its own map.json.
 #
 # Usage:
-#   validate.sh [--wiki DIR] [--json]
+#   validate.sh [--wiki DIR] [--json]      # --wiki defaults to ./wiki
 #
 # map.json claims what the wiki contains. This checks that claim against the filesystem in both
 # directions: nothing in the map is missing from disk, nothing on disk is missing from the map,
@@ -14,7 +14,7 @@
 
 set -u
 
-WIKI="."
+WIKI="wiki"
 JSON=0
 
 usage() {
@@ -32,7 +32,12 @@ while [ $# -gt 0 ]; do
 done
 
 command -v jq >/dev/null 2>&1 || { echo "validate.sh: jq is required" >&2; exit 1; }
-[ -d "$WIKI" ] || { echo "validate.sh: no such directory: $WIKI" >&2; exit 2; }
+[ -d "$WIKI" ] || {
+    echo "validate.sh: no such directory: $WIKI (pass --wiki DIR if the wiki lives elsewhere)" >&2
+    exit 2
+}
+
+ROOT=$(dirname "$WIKI")
 
 TMP=$(mktemp -d) || { echo "validate.sh: cannot create a temp directory" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
@@ -324,6 +329,44 @@ jq -r '(.relationships // [])[] | "\(.from // "")\t\(.to // "")\t\(.confidence /
         *) add V12 "relationships" "$from -> $to has confidence \"$conf\"; expected high or low" ;;
     esac
 done
+
+# ------------------------------------------- V14 the hash record exists  V15 and agrees with the map
+#
+# The clones are gitignored, so this file is the only committed route back to the commits the
+# wiki cites. Two records of one fact are worth keeping only if something compares them.
+RECORD="$ROOT/scripts/last-clones-hashes.sh"
+
+if [ ! -f "$RECORD" ]; then
+    add V14 "scripts/last-clones-hashes.sh" \
+        "does not exist; the commits this wiki cites cannot be obtained by anyone"
+else
+    grep -Eo '^[[:space:]]*[a-z0-9][a-z0-9._-]*[[:space:]]+[0-9a-f]{7,40}[[:space:]]*$' "$RECORD" \
+        | awk '{printf "%s\t%s\n", $1, $2}' | sort > "$TMP/record"
+
+    if [ ! -s "$TMP/record" ]; then
+        add V14 "scripts/last-clones-hashes.sh" "holds no \"<project> <sha>\" lines"
+    else
+        while IFS="$(printf '\t')" read -r slug sha; do
+            [ -n "$slug" ] || continue
+            if ! jq -e --arg s "$slug" '.projects | has($s)' "$MAP" >/dev/null 2>&1; then
+                add V15 "$slug" "in the hash record but not in map.json .projects"
+                continue
+            fi
+            map_sha=$(jq -r --arg s "$slug" '.projects[$s].repo.sha // ""' "$MAP")
+            if [ -z "$map_sha" ]; then
+                add V15 "$slug" "map.json has no repo.sha to corroborate the hash record"
+            elif [ "$map_sha" != "$sha" ]; then
+                add V15 "$slug" "hash record says $sha, map.json repo.sha says $map_sha"
+            fi
+        done < "$TMP/record"
+
+        jq -r '.projects // {} | keys[]' "$MAP" | while read -r slug; do
+            [ -n "$slug" ] || continue
+            cut -f1 "$TMP/record" | grep -qxF "$slug" \
+                || add V15 "$slug" "in map.json .projects but absent from the hash record"
+        done
+    fi
+fi
 
 # ------------------------------------------------------------------- V13  coverage adds up
 n_projects=$(jq -r '.projects // {} | length' "$MAP")

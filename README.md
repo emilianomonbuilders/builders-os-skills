@@ -9,7 +9,7 @@ Traverses every repository in an organization and builds a centralized markdown 
 altitudes:
 
 ```
-<wiki>/
+<repo-root>/wiki/
 ├── map.json            the meta model: every file, its id, and what it links to
 ├── README.md           entrypoint for readers
 ├── architecture.md     which project calls which, across the organization
@@ -17,6 +17,11 @@ altitudes:
 ├── products/<slug>/    overview.md  capability-map.md  gaps.md
 └── projects/<slug>/    overview.md  architecture.md  interfaces.md  product.md
 ```
+
+Everything generated lives under `wiki/`, so it never mixes with the host repository's own files -
+notably its `README.md`, which the wiki's own entrypoint would otherwise overwrite. The one exception
+is `scripts/last-clones-hashes.sh`, the committed record of which commit each document was generated
+from.
 
 Two audiences, two contracts. A **coding agent** runs the skill to generate the wiki. **Other
 agents read the wiki directly**, with no access to the skill - so the wiki carries its own
@@ -33,6 +38,10 @@ entrypoint rather than assuming one.
 - **Separates what is proven from what is inferred.** Project documents cite a file and a line
   range in a clone at a pinned commit. Product documents cite project documents and may not cite
   code at all - `validate.sh` fails the build if one does.
+- **Re-runs are incremental.** Every run re-clones each repository at the tip of its discovered
+  default branch and diffs it against the snapshot the wiki already describes, rebuilt from a
+  committed hash record. Agents edit what moved, and the diff names the citations that went stale -
+  the failure that otherwise survives every refresh looking perfectly well-formed.
 
 ### Cohesion
 
@@ -143,9 +152,14 @@ src/skills/wiki/
 ├── SKILL.md                     the operating manual, and the only file the agent loads up front
 ├── references/                  loaded on demand
 │   ├── expected-output.md       every file the wiki contains, with its meta model in the tree
-│   ├── workflow.md              the seven steps; preflight and discovery in detail
-│   └── scripts.md               what validate.sh checks, and why each check exists
-└── scripts/
+│   ├── workflow.md              the eight steps; preflight and discovery in detail
+│   └── scripts.md               what each script does, and why each check exists
+└── scripts/                     POSIX sh + git + jq
+    ├── clone-next.sh            discover each default branch, clone its tip
+    ├── clone-last.sh            rebuild the snapshot the wiki describes, from the hash record
+    ├── diff-snapshots.sh        what moved, and which citations went stale
+    ├── record-hashes.sh         write down which commit each document was generated from
+    ├── verify-hashes.sh         prove those hashes are real commits
     └── validate.sh              does map.json describe the wiki that is actually on disk?
 ```
 
