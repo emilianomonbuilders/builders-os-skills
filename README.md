@@ -1,7 +1,8 @@
 # buildersos-helper-skills
 
 Agent skills for Claude Code and GitHub Copilot, installable into any repo straight from
-GitHub. Currently one skill, under `src/skills/wiki/`: **wikify**.
+GitHub. Currently two: **wikify**, under `src/skills/wiki/`, and **onboard**, under
+`src/skills/onboard/`.
 
 ## wikify
 
@@ -12,6 +13,7 @@ altitudes:
 <repo-root>/wiki/
 ├── map.json            the meta model: every file, its id, and what it links to
 ├── README.md           entrypoint for readers
+├── portfolio.md        what the organization offers, and where it is heading
 ├── architecture.md     which project calls which, across the organization
 ├── open-questions.md   what could not be derived, and what was searched
 ├── products/<slug>/    overview.md  capability-map.md  gaps.md
@@ -29,6 +31,12 @@ entrypoint rather than assuming one.
 
 ### What it does that per-repository tools do not
 
+- **Says what the organization offers, not only what it built.** The product altitude states who
+  each product is for, what job each capability serves, what a person can actually accomplish today
+  versus what is dressed and unwired, and what direction the code shows the team taking - in the
+  words that product's own users would recognize. No per-repository tool can produce this, because
+  no single repository contains it. `validate.sh` fails the build when a product document slips back
+  into the code's vocabulary.
 - **Connects repository A's outbound calls to repository B's inbound surface.** Paths are
   normalized on both sides before comparing, so a gateway prefix or an environment-templated base
   URL does not hide a real dependency.
@@ -47,7 +55,7 @@ entrypoint rather than assuming one.
 
 Three frontmatter fields on every file - `id`, `summary`, `sources` - and one `map.json` that
 indexes all of them. `scripts/validate.sh` checks that the map and the filesystem agree in both
-directions, that every id matches the path it sits at, and that every citation resolves. Thirteen
+directions, that every id matches the path it sits at, and that every citation resolves. Seventeen
 checks, each one a failure that reads as success when nobody looks for it.
 
 **Exactly one sub-agent runs at a time.** That single constraint is what removes the ledger, the
@@ -55,7 +63,71 @@ digests, the content-addressed ids and the cross-repository join an earlier vers
 project *N*'s agent resolves its calls by reading the interface documents projects *1..N-1* already
 wrote.
 
-### Install
+## onboard
+
+Onboards one organization onto the [BuildersOS](https://os-api.platformbuilders.io) platform through
+its `/admin` API, in four decisions:
+
+```
+<repo-root>/onboarding/
+├── manifest.json        every decision and every server-returned id
+├── README.md            entrypoint: which org, which server, as of when
+├── decisions.md         packages allowed and declined with rationale, namespace choice
+├── resources.md         warnings first, then customizations, then creations
+└── open-questions.md    what could not be derived, and what was searched
+```
+
+**Packages** settle which thematic slices of the kit the organization consumes — `core`, `backend`,
+`frontend`, `data`, `qa`, `platform`, `architecture`. **Namespace** settles where its own content
+lives. **Customize** rewrites the resources it kept around evidence from its own repositories, as
+forks published into that namespace. **Create** adds what those repositories showed the kit does not
+cover.
+
+### Why packages and not individual resources
+
+Package entitlement is the finest per-organization gate the server actually enforces. The only other
+one is the resolution chain, at namespace granularity, and `active_version_id` is a single global
+column with no de-activate route — flipping it changes what *every* organization sees. So the skill
+offers themes, not inventories, and says so rather than implying a precision the API cannot deliver.
+
+### What it protects against
+
+The server publishes no OpenAPI document, does not validate frontmatter, and returns `200` for
+several mistakes that are invisible afterwards. `references/api.md` is the contract, read from the
+source, and the gotchas are the ones that read as success:
+
+- Omitting both `org_id` and `namespace` writes into `builders` — served to **every** organization,
+  not the caller's.
+- `{"packages": []}` means allow-**all**, not deny-all.
+- A mistyped package name returns `200` and entitles the organization to nothing.
+- `publish` is not `activate`; a fork alone serves nothing.
+- A malformed agent `routing` block silently drops the agent out of classification while leaving it
+  loadable by name.
+
+### Cohesion
+
+Nothing reaches the server without a confirmed proposal, and every response is recorded in
+`manifest.json` as it returns. The operator is the control here, not a review afterwards — by the
+time a run ends the packages are set and the versions activated, so there is nothing left to catch.
+Seven checkpoints stop the run and wait for them, consent is per checkpoint *and* per resource, and at
+the two that change content the citations behind each verdict are shown rather than summarized: a
+verdict nobody can check is a verdict nobody can decline.
+
+A fresh agent reviews the finished run adversarially — it is the only thing that can catch a citation
+whose *content* does not support the change it justifies — but it **reports and decides nothing**.
+Every finding it raises is judged on the record, confirmed with an action or rejected with a reason,
+because a reviewer told to argue the run is wrong will mostly produce findings that are plausible and
+false. Accepting such a report wholesale would hand a text generator authority over a live server, so
+the validator refuses to pass while any finding sits unjudged or any rejection sits unexplained.
+
+`scripts/validate.sh` then checks the manifest against the filesystem in both directions and, with
+`--live`, against the server itself — seventeen offline checks plus six live ones, each a failure that
+reads as success when nobody looks for it.
+
+Requires `curl`, `jq` 1.6+, `git` 2.27+ and a `BUILDERSOS_TOKEN`. `org_admin` covers most of it;
+creating a namespace or editing a resolution chain needs `platform_admin`.
+
+## Install
 
 This repo hosts multiple skills under `src/skills/`. Install one into another project directly
 from GitHub — no local clone needed, run from the root of the git repository you want it in:
@@ -126,11 +198,12 @@ there is no bare `/<name>` shorthand.
 Re-running the installer overwrites the target skill directory cleanly; it's installer-managed,
 so don't hand-edit it in the target repo.
 
-Dependencies vary per skill — wikify requires `git` 2.27+, `jq` 1.6+, and one of `gh`, `glab` or
-`az` per provider. Its preflight step reports what is missing and, with your consent, installs it.
-No Python or Node runtime is needed; `validate.sh` is POSIX shell and runs under `dash`.
+Dependencies vary per skill. **wikify** requires `git` 2.27+, `jq` 1.6+, and one of `gh`, `glab` or
+`az` per provider. **onboard** requires `curl`, `jq` 1.6+, `git` 2.27+ and a `BUILDERSOS_TOKEN`.
+Both preflight steps report what is missing and, with your consent, install it. No Python or Node
+runtime is needed; every `validate.sh` is POSIX shell and runs under `dash`.
 
-#### Developing this repo
+### Developing this repo
 
 To exercise the real installer against a local checkout, with no network calls and no need to
 push first, run it with `--dev-mode` and choose `[3] local` at the source prompt:
@@ -142,10 +215,11 @@ push first, run it with `--dev-mode` and choose `[3] local` at the source prompt
 Or, for a zero-dependency manual copy (`.claude/skills/` is gitignored, so this is disposable):
 
 ```bash
-cp -R src/skills/wiki .claude/skills/wikify
+cp -R src/skills/wiki    .claude/skills/wikify
+cp -R src/skills/onboard .claude/skills/onboard
 ```
 
-### Layout
+## Layout
 
 ```
 src/skills/wiki/
@@ -163,5 +237,18 @@ src/skills/wiki/
     └── validate.sh              does map.json describe the wiki that is actually on disk?
 ```
 
+```
+src/skills/onboard/
+├── SKILL.md                     the operating manual, and the only file the agent loads up front
+├── references/                  loaded on demand
+│   ├── api.md                   the /admin contract: endpoints, bodies, errors, permissions
+│   ├── workflow.md              the eight steps, the seven checkpoints, and how to judge a finding
+│   ├── expected-output.md       the manifest.json meta model, and every document beside it
+│   └── scripts.md               what validate.sh checks, and why each check exists
+└── scripts/                     POSIX sh + jq (+ curl for --live)
+    └── validate.sh              does manifest.json describe the org that is actually there?
+```
+
 Installers live at `src/installers/install.sh` (macOS/Linux) and `src/installers/install.ps1`
-(Windows) — see [Install](#install) above.
+(Windows) — see [Install](#install) above. Both discover skills generically from `src/skills/`, so
+adding one needs no installer change.

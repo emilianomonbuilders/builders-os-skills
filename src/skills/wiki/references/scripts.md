@@ -178,6 +178,11 @@ which products own which projects, which projects call which. This checks that c
 filesystem **in both directions** and reports every disagreement. It reads; it never writes, never
 fixes, and never touches a repository being documented.
 
+It also checks two things inside the documents themselves, which `map.json` says nothing about:
+that every required `##` section is present (`V17`), and that the product-altitude documents are
+written in the user's vocabulary rather than the code's (`V16`). Both are floors. Neither can tell
+whether a paragraph is any good — see "What it does not check".
+
 ```sh
 scripts/validate.sh                      # ./wiki, the default, from the repository root
 scripts/validate.sh --wiki path/to/wiki  # somewhere else
@@ -208,7 +213,7 @@ this list.
 | `V05` | An id disagrees with the path it sits at | A renamed directory with a stale id, or the reverse. Both directions are checked, because either alone lets half a rename through |
 | `V06` | Two files share an id | A citation now resolves to two documents, and nothing can say which was meant |
 | `V07` | Frontmatter is missing, indented, or its `id` / `summary` / `sources` are absent, disagreeing with `map.json`, or over 160 characters | The three fields are the entire per-file contract. An indented line means the frontmatter is not the flat shape the parser can read, and a parser that silently mis-reads is worse than one that refuses |
-| `V08` | A required document is missing — 3 root, 3 per product, 4 per project | The doc set is fixed so that "nothing to report" and "nobody got to it" cannot look the same. A missing file reintroduces exactly that ambiguity |
+| `V08` | A required document is missing — 4 root, 3 per product, 4 per project | The doc set is fixed so that "nothing to report" and "nobody got to it" cannot look the same. A missing file reintroduces exactly that ambiguity |
 | `V09` | A `links` or `sources` entry names an id nothing declares | A dangling citation. It looks like support and provides none |
 | `V10` | A project document cites an id, or a product or root document cites a file path | The cohesion rule made mechanical. A product document citing a source file has started stating facts of its own instead of framing the projects', and that is the failure the two altitudes exist to prevent |
 | `V11` | A product claims a project that does not exist, a project names a product that does not list it, or a project is in neither a product nor `unassigned` | A repository deliberately left out and one nobody noticed must not produce the same file |
@@ -216,6 +221,8 @@ this list.
 | `V13` | `coverage` does not add up | Coverage that was never measured is not coverage. This is the number a reader uses to decide how much of the organization the wiki actually saw |
 | `V14` | `<repo-root>/scripts/last-clones-hashes.sh` is missing or holds no `<project> <sha>` lines | The clones are gitignored, so this file is the only committed route back to the commits the wiki cites. Absent, every citation names a commit nobody can obtain |
 | `V15` | A project is missing from the record, its hash disagrees with `repo.sha`, or the record names a project `map.json` does not have | Two independent records of one fact. A disagreement means one was fabricated or half-updated, and this check is what makes keeping both worthwhile |
+| `V16` | A document under `products/`, or `portfolio.md`, uses the code's vocabulary — an HTTP verb with a path, a `/v1`-style fragment, a source file path, or the words `endpoint`, `route`, `handler`, `middleware`, `CRUD` | The product altitude exists to say what a person can do and whether it works. Written in verbs and paths it becomes a component inventory in which every sentence is true and the product is absent — the one failure here that survives a careful review, because there is nothing to disagree with. Scope is deliberately narrow: `architecture.md` is meant to be technical and `README.md` quotes project summaries verbatim. `API`, `API key`, `webhook`, `SDK`, `agent` and `environment` stay legal, because plenty of products sell exactly those |
+| `V17` | A required `##` section is absent from a document | `V08` makes "nothing to report" and "nobody got to it" distinguishable for files; this does it for the sections inside them. Under context pressure the first thing an agent drops is a section nothing checks, which is how a naming rule that had been written down for months was satisfied to the letter and lost in substance. A section with nothing in it states the absence and what was searched |
 
 ### What it does not check
 
@@ -224,6 +231,10 @@ Named here because a check nobody built reads exactly like one that passed:
 - **That a `sources` path exists in the clone, or that its line range still says what it said.**
   Verifying content needs the clone; `verify-hashes.sh` proves the commit is real, and
   `diff-snapshots.sh` reports which citations moved. Reading them is a human's or an agent's job.
+- **That a product document is actually about a product.** `V16` catches the code's vocabulary and
+  `V17` catches a missing section. Neither can tell whether the paragraph under
+  `## What this product is` describes an offer or lists the components that make it. A document can
+  pass both and still be an inventory; that is what the step 8 review is for.
 - **That the prose is true.** Nothing can. What the checks buy is that every claim has an address a
   reviewer can follow, and that the addresses resolve. The step 8 review is the answer to the rest.
 - **Staleness against the provider.** `generated_at` and `repo.sha` are recorded; comparing them to

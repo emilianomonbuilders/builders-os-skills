@@ -1,6 +1,6 @@
 ---
 name: wikify
-description: Traverses every repository across an organization and builds or refreshes a centralized markdown wiki with two altitudes - per-project engineering and product documentation, and cross-project product documentation derived from it - with code as the single source of truth. Use when the user wants to document a whole organization or portfolio, build a company knowledge base from many repositories, map inter-project and intra-project architecture, generate product context for other agents to consume, audit which projects implement which capabilities, find broken or undocumented integrations between services, or resync a generated wiki after code changes. Trigger on "document all our repos", "org-wide architecture docs", "build a wiki from our GitHub org", "map our portfolio", or on GitHub, GitLab or Azure DevOps mentioned together with documentation. Do not use to write a single README or release notes.
+description: Traverses every repository in an organization and builds or refreshes a centralized markdown wiki at two altitudes - per-project engineering docs with every claim cited to a line of code, and product docs derived from them: what the organization offers, who for, what a person can do today, and what the code shows being built next. Use when the user wants to document a whole organization or portfolio, build a company knowledge base, understand what a portfolio actually offers as products, map inter- and intra-project architecture, generate product context for other agents, audit which projects implement which capabilities, find broken or undocumented integrations between services, or resync a generated wiki after code changes. Trigger on "document all our repos", "org-wide architecture docs", "what does our portfolio actually do", "build a wiki from our GitHub org", "map our portfolio", or on GitHub, GitLab or Azure DevOps mentioned with documentation. Do not use to write a single README or release notes.
 compatibility: Requires git 2.27+ and jq 1.6+, plus a provider CLI per scope - gh, glab, or az with the azure-devops extension - each authenticated read-only. Installs missing CLIs only after asking.
 ---
 
@@ -8,10 +8,16 @@ compatibility: Requires git 2.27+ and jq 1.6+, plus a provider CLI per scope - g
 
 Build a markdown wiki from every repository in an organization.
 
-`projects/` describes each repository — how it is built and what it does — with every claim
-pointing at a file in a clone at a pinned commit. `products/` describes what the organization
-offers, derived from those project documents and citing them. `map.json` is the meta model that
-ties every file to every other one.
+`projects/` describes each repository — how it is built and what it does — with every claim pointing
+at a file in a clone at a pinned commit. `products/` and `portfolio.md` describe what the
+organization *offers*: who each product is for, what a person can accomplish with it today, and what
+the code shows is being built next. They are derived from the project documents and cite them.
+`map.json` is the meta model that ties every file to every other one.
+
+The two altitudes are two different jobs, not two levels of detail. A wiki that only does the first
+one is a call graph with prose around it — accurate, and no help to anyone deciding what this
+organization sells. The product altitude is written in the words the product's own users would
+recognize, and `scripts/validate.sh` fails the run when it is not.
 
 Everything it writes lives under `<repo-root>/wiki/`, so generated documentation never mixes with
 the host repository's own files. Re-runs are incremental: each one re-clones every repository, diffs
@@ -43,11 +49,11 @@ no cross-repository join to debug.
 
 ```
 - [ ] 1  Preflight   where am I, what is installed, what am I authorized to see
-- [ ] 2  Discovery   enumerate, clone both snapshots, diff them, map the architecture
-- [ ] 3  Taxonomy    group projects into products
+- [ ] 2  Discovery   enumerate, clone both, diff them, map the architecture and the product signal
+- [ ] 3  Taxonomy    group projects into products, and name what each one offers
 - [ ] 4  Projects    one sub-agent per project, one at a time, focused by the diff
 - [ ] 5  Products    only once every project is done. One sub-agent per product
-- [ ] 6  Root        architecture.md, open-questions.md, README.md
+- [ ] 6  Root        portfolio.md, architecture.md, open-questions.md, README.md
 - [ ] 7  Record      validate, record the hashes, verify them, commit
 - [ ] 8  Review      a fresh agent reviews adversarially; then the PR
 ```
@@ -62,12 +68,19 @@ partial access or a missing tool, ask for what you cannot derive, get `.builders
 `.gitignore` before cloning anything, and finish discovery with a complete `wiki/map.json` skeleton
 and a diff per project before writing a single document.
 
+Step 3 is the cheapest step and the one that decides whether the output is product documentation at
+all: before any project agent runs, write the one-sentence offer of each product — who it is for and
+what it does for them — and confirm it with the user. Code shows what was built; it never shows what
+it was for. Every agent after this point is describing part of something, and this is where they are
+told what that something is.
+
 ## What the output looks like
 
 ```
 <repo-root>/wiki/
 ├── map.json            the meta model: every file, its id, and what it links to
 ├── README.md           entrypoint for readers
+├── portfolio.md        what the organization offers, and where it is heading
 ├── architecture.md     which project calls which, across the organization
 ├── open-questions.md   what could not be derived, and what was searched
 ├── products/<slug>/    overview.md  capability-map.md  gaps.md
@@ -83,6 +96,24 @@ generated from is recorded in `<repo-root>/scripts/last-clones-hashes.sh`. That 
 ## Gotchas
 
 Each of these is a failure that has already happened in tools of this kind.
+
+- **A product document written in the code's words is the failure this skill fails at most quietly.**
+  Every sentence is true, every citation resolves, and the product is gone. One real run had a
+  repository's own `README.md` open — "gives SaaS and platform teams an embedded agent-building
+  layer for their products" — and wrote "an org/project/customer/environment management platform"
+  into the product overview. No check at the time could tell the difference; `validate.sh` `V16`
+  now catches the literal form of it, and it is only a floor.
+
+- **A stub is evidence of intent, not just an absence.** A dressed surface serving fixtures, a
+  reserved namespace, a declared-but-unwired dependency: each is the clearest record a clone holds
+  of what the team decided to build. Record it twice — as a limit on what works today, and as
+  direction. The same run found five fixture-only surfaces and a dead socket layer, filed all of it
+  correctly under "what it is not", and so described a product's roadmap as a list of things that
+  do not work.
+
+- **"Manage \<noun\>" is not a capability.** It is a resource and a verb, and a table of them is the
+  data model with a product label on it. The capability is what a person was trying to get done, in
+  the words that product's own copy uses for it.
 
 - **Never write a source line the tooling did not produce.** A `path:lines` entry comes from a real
   search hit, never from memory. A recalled line number is a plausible integer pointing at nothing,

@@ -1,14 +1,14 @@
 # Workflow
 
-Seven steps. Work them in order; each one's output is the next one's input.
+Eight steps. Work them in order; each one's output is the next one's input.
 
 ```
 - [ ] 1  Preflight   where am I, what is installed, what am I authorized to see
-- [ ] 2  Discovery   enumerate, clone both snapshots, diff them, map the architecture
-- [ ] 3  Taxonomy    group projects into products
+- [ ] 2  Discovery   enumerate, clone both, diff them, map the architecture and the product signal
+- [ ] 3  Taxonomy    group projects into products, and name what each one offers
 - [ ] 4  Projects    one sub-agent per project, one at a time, focused by the diff
 - [ ] 5  Products    only once every project is done. One sub-agent per product
-- [ ] 6  Root        architecture.md, open-questions.md, README.md
+- [ ] 6  Root        portfolio.md, architecture.md, open-questions.md, README.md
 - [ ] 7  Record      validate, record the hashes, verify them, commit
 - [ ] 8  Review      a fresh agent reviews adversarially; then the PR
 ```
@@ -174,7 +174,41 @@ should start.
 - If the provider truncated a tree listing, record it. Every count derived from it is a lower
   bound and the documents that use it must say so.
 
-**6. Map interdependencies, across repositories.** What each repository exposes, and what it calls.
+**6. Read the product signal, per repository.** The same cheap-and-wide pass, looking for a
+different thing: what this repository is *for*, and in whose words. This is the only step where
+that evidence is collected, and a run that skips it produces a wiki that describes an organization
+as a set of components — accurate, and useless to anyone deciding what the company sells.
+
+What carries the signal, roughly in descending order of value:
+
+| Where | What it gives |
+|---|---|
+| `README.md`'s opening lines, landing copy, `docs/` | the organization's own sentence about what it sells and to whom |
+| i18n and locale files, UI copy, page titles, empty states | the real name of every capability, as a user reads it |
+| page and route names as a person sees them in the address bar | the shape of the product's navigation, which is its mental model |
+| migrations and the data model | the domain's nouns, and which of them the business actually distinguishes |
+| `AGENTS.md` / `CLAUDE.md` / contributing rules | decisions made, including about things not built yet |
+| stubs, fixture stores, hardcoded sample data | which surfaces are dressed and not wired |
+| declared-but-unwired dependencies, reserved namespaces, feature flags | what someone was preparing for |
+
+Two rules, both drawn from failures in real runs:
+
+- **A marketing or institutional repository is the best statement of positioning in the
+  organization, and is read for that.** Its landing copy is a sentence somebody agreed to say to
+  customers in public. One run documented such a repository as a static site with five UI
+  capabilities and never read line three of its `README.md`, which said in plain words what the
+  whole product was — and the wiki went on to describe that product as an administration tool.
+- **A stub is evidence of intent, not only an absence.** A dressed surface serving fixtures, a
+  reserved key namespace, an operating rule referring to a table nobody has created — these are the
+  clearest record a clone holds of what the team decided to build. Record each one twice: as a limit
+  on what works today, and as direction in `prj.<slug>.product`'s `## Direction the code implies`.
+  Recording it only as a limit is how a run turns a product's roadmap into a list of things that do
+  not work.
+
+Nothing here is asserted more strongly than its source supports. Landing copy is a claim its
+authors made, cited as such — not proof the product does it.
+
+**7. Map interdependencies, across repositories.** What each repository exposes, and what it calls.
 This is the part no per-repository tool can do, and it is the reason this wiki describes an
 organization rather than a pile of repositories.
 
@@ -205,7 +239,7 @@ Four rules keep this honest. Each one is a failure that has already happened:
 A project calling itself is a true fact and a useless edge: note it in that project's
 `interfaces.md` and keep it out of `relationships`.
 
-**7. Fill in the edges.** `map.json` now has every project, its default branch, and every edge you
+**8. Fill in the edges.** `map.json` now has every project, its default branch, and every edge you
 could establish. Steps 4 and 5 fill in `files` as the documents get written.
 
 ---
@@ -225,6 +259,32 @@ Group projects into products. Follow this ladder in order and record which rung 
 Anything still unresolved goes in `map.json` `unassigned` and is reported. It is never filed
 somewhere plausible.
 
+### Then name what each product offers
+
+Before a single project agent runs, write one sentence per product — who it is for, and what it does
+for them — and **confirm each with the user.** Not a description of the repositories in it: the offer.
+
+Use the positioning statements discovery step 6 found. Where a product's own repositories say what it
+is, that sentence is the candidate, quoted. Where they do not, say so and ask rather than composing
+one from the data model.
+
+Three reasons this happens here rather than at step 5, where the product documents are written:
+
+1. **It is the same kind of decision as the grouping.** A product boundary is commercial and so is
+   the sentence describing it. The user is already in the conversation at this step; at step 5, forty
+   agents later, they are not.
+2. **It costs one exchange and it sets the vocabulary for the whole run.** Every project agent
+   naming a capability, and every product agent writing an overview, is trying to describe part of
+   something. Told what that something is, they describe a part of it; left to infer it, each infers
+   separately and the wiki has no centre.
+3. **It is the one claim in the wiki no amount of source-reading can settle.** Code shows what was
+   built. It does not show what it was for, and a run that derives the offer from the schema
+   produces the confident unfalsifiable claim the ladder above exists to avoid.
+
+Record each confirmed sentence and carry it into every project agent's prompt at step 4. A product
+the user cannot describe in a sentence either is not a product or is not understood yet, and both
+are worth learning before forty agents document it.
+
 ---
 
 ## 4. Projects — one sub-agent at a time
@@ -235,7 +295,7 @@ consumers where you know the direction; otherwise take the largest first.
 Skip any project whose `diff/<slug>.json` says `unchanged`. An empty diff has nothing to edit, and
 re-reading a repository to confirm it is identical is the whole cost this design removes.
 
-Hand each remaining agent exactly five things, as paths:
+Hand each remaining agent exactly six things:
 
 1. the tree to analyze, `.buildersos/wikify/clones/next/<slug>/`
 2. the previous tree, `.buildersos/wikify/clones/last/<slug>/` — only when the diff says `changed`,
@@ -244,10 +304,30 @@ Hand each remaining agent exactly five things, as paths:
 4. its `map.json` entry — slug, id, product
 5. [expected-output.md](expected-output.md), and the wiki root `wiki/` so it can read the
    `interfaces.md` of projects already documented
+6. **the one-sentence offer of the product this project belongs to**, confirmed at step 3, plus the
+   product-signal artifacts discovery step 6 found in this clone — the positioning copy, the locale
+   files, the stubs. Without these an agent reads a repository and reports what is in it; with them
+   it reports what part of a product this is.
 
-Tell it to write `interfaces.md` first, then `overview.md`, `architecture.md`, `product.md`; to
-append any question it could not answer to `open-questions.md`; and to add its four files to
-`map.json` `files` plus any new edge to `relationships`.
+Tell it to write `interfaces.md` first, then `overview.md`, `architecture.md`, and `product.md`
+last; to append any question it could not answer to `open-questions.md`; and to add its four files
+to `map.json` `files` plus any new edge to `relationships`.
+
+`product.md` is the one that decides whether this run produces product documentation, so say these
+four things in the prompt rather than trusting the contract to carry them:
+
+- **Name every capability as a goal somebody has**, in the words the product's own copy uses —
+  "Invite a teammate into the workspace", not "Manage workspace members". A table of resources and
+  verbs at this level becomes a table of resources and verbs in `products/`, and no later step can
+  recover the real names.
+- **Mark every capability's maturity** — `shipped`, `partial`, `stubbed`, `dark`,
+  `absent-by-design`. This is the distinction a reader most needs and the one a route inventory
+  cannot express.
+- **Fill `## Direction the code implies` from the stubs, not the absences.** A dressed surface with
+  no backing, a reserved namespace, a rule about a table nobody created — each says what the team
+  decided to build. Record it as intent, and never as something that works.
+- **Where the repository states its own positioning, quote it and cite the line.** Its own sentence
+  about what it is for outranks anything derived from its structure.
 
 ### On a refresh, edit surgically
 
@@ -305,12 +385,29 @@ scripts/validate.sh --json | jq '[.[] | select(.subject | startswith("projects/"
 Empty array, and the project stage is done. Anything else, and it is not: fix that first, because a
 product document built on a missing project document cites something no reader can follow.
 
-One agent per product, sequential. Its inputs are the project documents and `map.json` — **not the
-clones**. That restriction is the point: with no access to source, a product agent cannot introduce
-a fact, only frame the ones the project level already established.
+One agent per product, sequential. Its inputs are the project documents, `map.json`, and the
+one-sentence offer confirmed at step 3 — **not the clones**. That restriction is the point: with no
+access to source, a product agent cannot introduce a fact, only frame the ones the project level
+already established.
 
 It writes `overview.md`, `capability-map.md` and `gaps.md`, citing project document ids in
 `sources`. A `low`-confidence relationship may not support a claim.
+
+Give it the altitude rules too, because this is where they are either applied or lost:
+
+- **The overview leads with the offer** — who it is for, the problem it removes, what changes for
+  them — built from the confirmed sentence and the positioning the project documents recorded. Not
+  from "Projects that deliver it", which is a section further down the same file for a reason.
+- **If no project document carries a positioning statement, that is an open question**, with an id
+  in `open-questions.md`. A value proposition assembled from a component list reads exactly like a
+  researched one, which is what makes it the worst available outcome.
+- **The product vocabulary is the user's, and `validate.sh` `V16` will fail the run over it.** No
+  verbs with paths, no path fragments, no `endpoint` / `route` / `handler` / `middleware` / `CRUD`,
+  and no counts of them. "51 routes" is the same failure with a number in front.
+- **Carry maturity up.** A capability map that does not distinguish what works from what is dressed
+  invites every reader to assume all of it works.
+- **`gaps.md` states each gap as what happens to a person.** Which call is missing is the project
+  document's fact, one citation away.
 
 ---
 
@@ -318,10 +415,18 @@ It writes `overview.md`, `capability-map.md` and `gaps.md`, citing project docum
 
 Write these yourself; they are assembly, not investigation.
 
+- **`portfolio.md`** — what the organization offers, from the product overviews and capability
+  maps: who each product serves, where two of them serve the same job, and what direction the
+  products' own documents show them taking. This is the highest-altitude file in the wiki and the
+  only one that reads across products, so it is also the only place a portfolio-level finding can
+  land — two products built from one starter kit, a capability shipped twice, a job nothing covers.
+  Written in the product vocabulary: a landscape of services belongs in `architecture.md`.
 - **`architecture.md`** — the mermaid landscape and the edge table, straight from
   `map.json` `relationships`. Unresolved and dynamic calls get their own section.
 - **`open-questions.md`** — every question the agents appended, plus any the discovery step raised.
-- **`README.md`** — the summaries out of `map.json` `files`, plus the coverage numbers.
+- **`README.md`** — the summaries out of `map.json` `files`, plus the coverage numbers. The
+  Products table carries each product's offer, not a summary of its parts; `portfolio.md` is the
+  first thing "How to read this wiki" points a reader at.
 - **`map.json`** — `coverage` agreeing with what is actually on disk. Leave `generated_at` alone;
   step 7 stamps it from a script, so it cannot say a run finished at a time nobody measured.
 
@@ -398,7 +503,9 @@ The prompt, ready to use:
 >    number still resolves to something
 > 3. a product or root document asserting a fact of its own, or citing a file path instead of a
 >    document id
-> 4. a capability named in the code's vocabulary rather than a user's
+> 4. a capability named as a resource and a verb rather than as a goal somebody has — and a
+>    capability map whose rows are mostly "Manage <noun>", which is a resource list wearing the
+>    word capability
 > 5. a required section quietly missing, instead of present and stating the absence plus what was
 >    searched
 > 6. a `summary` that says the file exists rather than what is in it
@@ -410,6 +517,21 @@ The prompt, ready to use:
 > 10. prose that reads as complete where the run was truncated — a shallow clone, a truncated tree,
 >     a repository that failed to clone
 > 11. a document rewritten for a project the diff reported as `unchanged` — churn presented as work
+> 12. a product overview whose first paragraph describes what the product is built out of instead of
+>     what it does for whom — or one whose value proposition was composed from a component list
+>     where no project document carried a positioning statement, rather than raised as a question
+> 13. code vocabulary at product altitude: a verb with a path, a path fragment, `endpoint`, `route`,
+>     `handler`, `middleware`, `CRUD`, or a count of any of them. `validate.sh` `V16` catches the
+>     literal cases; you are looking for the ones that pass it and still read as a component
+>     inventory
+> 14. a stub, a reserved namespace or a declared-unwired dependency recorded only as an absence,
+>     with nothing in `## Direction the code implies` — the run found the evidence and dropped the
+>     finding
+> 15. anything in `## Direction the code implies` written as though it works, rather than as intent
+> 16. a `## Domain language` row whose meaning restates the code identifier, or a `portfolio.md`
+>     that is `architecture.md` with the diagram removed
+> 17. product prose that cites inline every other sentence — "per `prj.x.product`, …" — where
+>     `sources` and the evidence columns already carry it
 >
 > Return: findings ranked most severe first, each naming the file, the rule broken, and the evidence
 > you checked. Then a **What I could not check** section. A reviewer that reports only what it

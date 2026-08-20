@@ -8,6 +8,9 @@
 # directions: nothing in the map is missing from disk, nothing on disk is missing from the map,
 # every id agrees with the path it sits at, and every link resolves to something that exists.
 #
+# It also checks two things about the documents themselves: that every required section is present,
+# and that the product-altitude documents are written in the user's vocabulary, not the code's.
+#
 # Exit codes: 0 clean, 1 internal error, 2 usage, 3 findings.
 #
 # Requires: jq 1.6+, POSIX awk, POSIX sh.
@@ -18,7 +21,7 @@ WIKI="wiki"
 JSON=0
 
 usage() {
-    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -102,12 +105,12 @@ done < "$TMP/map-files"
 
 # ---------------------------------------------- V03  every document on disk is in the map
 #
-# Scanned deliberately narrowly: the three root documents, and every .md under products/ and
+# Scanned deliberately narrowly: the four root documents, and every .md under products/ and
 # projects/. A README the wiki repository keeps for its own reasons is not this skill's business,
 # but a stray document inside a product or project directory is - it is either undeclared output
 # or a leftover from a previous shape, and both should be visible.
 {
-    for r in README.md architecture.md open-questions.md; do
+    for r in README.md portfolio.md architecture.md open-questions.md; do
         [ -f "$WIKI/$r" ] && echo "$r"
     done
     for d in products projects; do
@@ -127,6 +130,7 @@ done
 expected_id_for() {
     case "$1" in
         README.md)         echo "wiki.readme" ;;
+        portfolio.md)      echo "wiki.portfolio" ;;
         architecture.md)   echo "wiki.architecture" ;;
         open-questions.md) echo "wiki.open-questions" ;;
         products/*/*.md)   echo "prd.$(echo "$1" | cut -d/ -f2).$(basename "$1" .md)" ;;
@@ -266,7 +270,7 @@ jq -r '.files | to_entries[] | .key as $p | (.value.links // [])[] | "\($p)\t\(.
 done
 
 # ------------------------------------------------------------- V08  the required doc set
-for r in README.md architecture.md open-questions.md; do
+for r in README.md portfolio.md architecture.md open-questions.md; do
     [ -f "$WIKI/$r" ] || add V08 "$r" "required root document is missing"
 done
 
@@ -285,6 +289,114 @@ jq -r '.projects // {} | keys[]' "$MAP" | while read -r slug; do
             || add V08 "projects/$slug/$doc" "required project document is missing"
     done
 done
+
+# ------------------------------- V16  the product altitude is written in the user's vocabulary
+#
+# At project altitude the vocabulary is the code's: a route, a handler, a line range are what make a
+# citation checkable. At product altitude it is the user's - what a person can do, why, and whether
+# it works today. A product document written in verbs and paths is a component inventory with the
+# product taken out, and every sentence in it can be true, which is what makes it survive review.
+#
+# Scope is deliberately narrow. architecture.md is meant to be technical, and README.md quotes
+# project summaries verbatim; including either would make this check noise instead of a signal.
+# The list is a floor, not the standard - a document can pass this and still be an inventory.
+code_vocab_hits() {   # $1 = file; prints the distinct offending terms, comma separated
+    awk '
+        function note(t) { if (!(t in seen)) { seen[t] = 1; order[++n] = t } }
+        {
+            low = tolower($0)
+
+            # Whole words only: collapse everything that is not a letter, then match with spaces
+            # around it. POSIX awk has no \b, and a substring match would flag "reroute" or
+            # "shorthanded".
+            w = " " low " "
+            gsub(/[^a-z]/, " ", w)
+            if (w ~ / endpoint /)   note("endpoint")
+            if (w ~ / endpoints /)  note("endpoints")
+            if (w ~ / route /)      note("route")
+            if (w ~ / routes /)     note("routes")
+            if (w ~ / handler /)    note("handler")
+            if (w ~ / handlers /)   note("handlers")
+            if (w ~ / middleware /) note("middleware")
+            if (w ~ / crud /)       note("CRUD")
+
+            # Constructions. Counts need no rule of their own: "51 HTTP routes" is caught by
+            # "routes", which is the failure with a number in front of it.
+            if (low ~ /(get|post|put|patch|delete) +\//)                                  note("an HTTP verb with a path")
+            if (low ~ /\/v[0-9]/)                                                         note("a versioned path fragment")
+            if (low ~ /\.(ts|tsx|js|jsx|go|py|rb|java|sql|ya?ml|svelte|vue)([^a-z0-9]|$)/) note("a source file path")
+        }
+        END { s = ""; for (i = 1; i <= n; i++) s = s (i > 1 ? ", " : "") order[i]; print s }
+    ' "$1"
+}
+
+{
+    [ -f "$WIKI/portfolio.md" ] && echo "portfolio.md"
+    if [ -d "$WIKI/products" ]; then
+        find "$WIKI/products" -type f -name '*.md' 2>/dev/null | sed "s|^$WIKI/||"
+    fi
+} | sort -u > "$TMP/product-docs"
+
+while read -r path; do
+    [ -n "$path" ] || continue
+    hits=$(code_vocab_hits "$WIKI/$path")
+    [ -z "$hits" ] || add V16 "$path" "code vocabulary at product altitude: $hits"
+done < "$TMP/product-docs"
+
+# ------------------------------------------------------- V17  every required section is present
+#
+# The doc set is fixed so that "nothing to report" and "nobody got to it" cannot look the same, and
+# V08 enforces that for files. This does the same for the sections inside them, which is where the
+# same failure recurs: the first thing an agent drops under context pressure is a section nothing
+# checks. A section with nothing in it states the absence and what was searched; it is not deleted.
+required_headings_for() {
+    case "$1" in
+        README.md)
+            printf '%s\n' "How to read this wiki" "Products" "Projects" "Coverage and limits" ;;
+        portfolio.md)
+            printf '%s\n' "What this organization offers" "Who each product serves" \
+                          "Where products overlap" "Where this is heading" \
+                          "What this cannot tell you" ;;
+        architecture.md)
+            printf '%s\n' "Landscape" "Edges" "Unresolved calls" "What this cannot show" ;;
+        open-questions.md)
+            printf '%s\n' "Open questions" "Answered" ;;
+        products/*/overview.md)
+            printf '%s\n' "What this product is" "Who it is for" "How it is used" \
+                          "The language of the domain" "Where it is today" \
+                          "Projects that deliver it" "What it is not" ;;
+        products/*/capability-map.md)
+            printf '%s\n' "Capabilities" "Reading this table" ;;
+        products/*/gaps.md)
+            printf '%s\n' "Promises the product does not keep" \
+                          "Broken or unresolved integrations" "Conflicting limits" \
+                          "Surface nobody calls" "What none of this proves" ;;
+        projects/*/overview.md)
+            printf '%s\n' "What this is" "Stack" "Entrypoints" "Ownership" \
+                          "Where it contradicts itself" ;;
+        projects/*/architecture.md)
+            printf '%s\n' "Modules" "Runtime units" "Data" "How a request moves through" \
+                          "What this cannot show" ;;
+        projects/*/interfaces.md)
+            printf '%s\n' "Provided" "Consumed" "Dynamic or unresolved" \
+                          "What this means for the graph" ;;
+        projects/*/product.md)
+            printf '%s\n' "What this is for" "Domain language" "Capabilities" "Journeys" \
+                          "Constraints" "Direction the code implies" ;;
+    esac
+}
+
+while IFS="$(printf '\t')" read -r path id; do
+    [ -n "$path" ] || continue
+    [ -f "$WIKI/$path" ] || continue
+    required_headings_for "$path" > "$TMP/want-headings"
+    [ -s "$TMP/want-headings" ] || continue
+    while read -r h; do
+        [ -n "$h" ] || continue
+        grep -qxF "## $h" "$WIKI/$path" \
+            || add V17 "$path" "required section is missing: ## $h"
+    done < "$TMP/want-headings"
+done < "$TMP/map-files"
 
 # ------------------------------------------------ V11  products and projects agree with each other
 jq -r '.products // {} | to_entries[] | .key as $p | (.value.projects // [])[] | "\($p)\t\(.)"' "$MAP" \

@@ -15,13 +15,16 @@ surprise: one `.buildersos/` line in `.gitignore`, and
 documentation was generated from. The clones are gitignored, so without that file the commits this
 wiki cites cannot be obtained by anyone.
 
-Two rules hold everywhere:
+Three rules hold everywhere:
 
 - **A fixed set of files.** No file is conditional. A document with nothing to report keeps its
   headings and states the absence plus what was searched. A missing section and a section nobody
   got to must not look the same.
 - **Three frontmatter fields, always.** `id`, `summary`, `sources`. Nothing else is required and
   nothing else is read.
+- **Altitude is vocabulary.** Project documents are written in the code's words, product documents
+  in the user's. The section after next is the whole rule, and `validate.sh` `V16` enforces its
+  floor.
 
 ```yaml
 ---
@@ -46,6 +49,51 @@ live at the project level, where a clone and a commit back them.
 
 ---
 
+## Altitude is vocabulary
+
+The `sources` rule says where a document's evidence comes from. This one says what words it is
+written in, and it is the same rule seen from the other side: a document written at the wrong
+altitude is citing the wrong things.
+
+At **project** altitude the vocabulary is the code's. A route, a handler, a table, a line range —
+precision there is the entire point, and it is what makes a citation checkable.
+
+At **product** altitude the vocabulary is the user's: what a person can do, why they would want to,
+and whether it works today. A product document is read by someone deciding what this organization
+offers and where it is going. A route count tells them nothing, and reads as though nobody involved
+knew either.
+
+This is not a matter of taste. It has already failed once, on real output:
+
+| | |
+|---|---|
+| What one repository's own `README.md` said, in the clone that run read | "AIFramer gives SaaS and platform teams an embedded agent-building layer for their products." |
+| What the run wrote into `products/aiframer/overview.md` | "An org/project/customer/environment management platform: one backend, one SPA client, and a marketing site with no runtime link to either." |
+
+Both sentences describe the same three repositories, and only one of them describes a product. The
+second is what the product altitude becomes when it is written in the code's words: a component
+inventory with the product taken out. Every fact in it is true.
+
+`scripts/validate.sh` `V16` enforces the floor of this across `products/` and `portfolio.md`.
+Banned there: an HTTP verb with a path, a `/v1`-style path fragment, a file path, and the words
+`endpoint`, `route`, `handler`, `middleware`, `CRUD` — counts included, because "51 HTTP routes" is
+the same failure with a number in front of it. Deliberately legal, because plenty of products sell
+exactly these to their users: `API`, `API key`, `webhook`, `SDK`, `agent`, `environment`.
+
+The check is a floor, not the standard. A product document can pass `V16` and still be a component
+inventory. Two habits are what actually clear the bar:
+
+- **Name the thing by what it does for someone, not by what provides it.** "The storefront gives up
+  before the payments product promises to answer" says the same thing as a verb and a path, and
+  says it to a reader who does not have the codebase open. Which call it was is the project
+  document's business, and it is one citation away.
+- **Citations belong in `sources` and in evidence columns, not in every sentence.** Prose that runs
+  "per `prj.x.product`, a user can … and per `prj.y.interfaces` …" is unreadable as product
+  documentation and carries nothing the frontmatter does not already carry. Cite in the column;
+  write the prose as prose.
+
+---
+
 ## Root
 
 ```
@@ -60,10 +108,26 @@ live at the project level, where a clone and a commit back them.
 │     id       wiki.readme
 │     summary  what this wiki covers, and as of when
 │     sources  ids of the root documents it summarizes
-│     body     ## How to read this wiki   the three levels, and which to start from
-│              ## Products                one line per product, from its overview summary
+│     body     ## How to read this wiki   the levels, and which to start from
+│              ## Products                one line per product — its offer, not its parts
 │              ## Projects                one line per project, from its overview summary
 │              ## Coverage and limits     repos in scope / documented / skipped, and why
+│
+├── portfolio.md ──────────────────────────────────────────────────────────────────
+│     id       wiki.portfolio
+│     summary  what this organization offers, in one line
+│     sources  ids of every prd.*.overview and prd.*.capability-map
+│     body     ## What this organization offers  one paragraph per product: who for, what
+│                                               problem, what changes for them
+│              ## Who each product serves       table: product | actor | the job they hire
+│                                               it for | evidence
+│              ## Where products overlap        the same job served twice, shared foundations,
+│                                               one capability in two products — and whether
+│                                               it looks deliberate
+│              ## Where this is heading         the direction each product's code shows it
+│                                               building toward. Intent, never behavior
+│              ## What this cannot tell you     no roadmap, no revenue, no customers, no
+│                                               usage. Code shows intent and shipped state
 │
 ├── architecture.md ───────────────────────────────────────────────────────────────
 │     id       wiki.architecture
@@ -85,6 +149,12 @@ live at the project level, where a clone and a commit back them.
 └── projects/   one directory per repository — see "Projects" below
 ```
 
+`portfolio.md` and `architecture.md` are the same organization at two altitudes, and both are
+needed. `architecture.md` answers "what calls what"; `portfolio.md` answers "what does this company
+offer, to whom, and where is it going". A reader who only ever gets the first one has been handed a
+call graph and told it is a strategy. It is written in the product vocabulary and `V16` applies to
+it, so a landscape of services belongs in `architecture.md` and nowhere near this file.
+
 `open-questions.md` is one file at the root rather than a sidecar per project, and that is only
 safe because **exactly one sub-agent runs at a time**. Concurrent appends to one file lose most of
 the writes; see [workflow.md](workflow.md).
@@ -96,38 +166,76 @@ they are what make "I could not find it" auditable instead of the path of least 
 
 ## Products
 
-Derived from the project level. Cites it, adds framing, states no facts of its own.
+Derived from the project level. Cites it, adds framing, states no facts of its own — and this is
+the altitude the wiki exists for. Everything below `products/` is downstream evidence.
 
 ```
 products/<product-slug>/
 │
 ├── overview.md ───────────────────────────────────────────────────────────────────
 │     id       prd.<product-slug>.overview
-│     summary  what this product is, in one line
+│     summary  what this product is, in one line — the offer, never the parts
 │     sources  ids of the prj.* documents this was written from
-│     body     ## What this product is        goal, actors, the impact it is for
+│     body     ## What this product is        who it is for, the problem it removes, what
+│                                            changes for them. This paragraph leads the file
+│              ## Who it is for               table: actor | the job they hire it for | what
+│                                            success looks like | evidence
+│              ## How it is used              the primary journeys, end to end, across projects
+│              ## The language of the domain  table: term | what it means | where a reader
+│                                            meets it | evidence
+│              ## Where it is today           what a person can actually accomplish now, and
+│                                            what is only designed. Product terms, not counts
 │              ## Projects that deliver it    table: project | role | what it contributes
-│              ## What it is not              boundaries, and what a reader will look for and not find
+│              ## What it is not              boundaries, and what a reader will look for and
+│                                            not find
 │
 ├── capability-map.md ─────────────────────────────────────────────────────────────
 │     id       prd.<product-slug>.capability-map
-│     summary  how many capabilities this product exposes, and how many projects carry them
+│     summary  what this product lets people do, and how much of it is real
 │     sources  ids of every prj.<slug>.product in this product
-│     body     ## Capabilities            table: capability | implemented by | also in | evidence
-│              ## Reading this table      what "also in" means, and why a name there is not a member
+│     body     ## Capabilities            table: capability | job it serves | implemented by |
+│                                         also in | maturity | evidence — rows serving the
+│                                         same job sit together
+│              ## Reading this table      what "also in" means, what each maturity value
+│                                         means, and why a name in "also in" is not a member
 │
-├── gaps.md ───────────────────────────────────────────────────────────────────────
-│     id       prd.<product-slug>.gaps
-│     summary  where this product does not hold together, in one line
-│     sources  ids of the prj.* documents and wiki.architecture
-│     body     ## Broken or unresolved integrations  calls that resolve to nothing, or to two things
-│              ## Conflicting limits                 a caller timing out faster than the callee promises
-│              ## Surface nobody calls               provided interfaces with no consumer in scope
-│              ## What none of this proves           each row's false-positive mode, per row
+└── gaps.md ───────────────────────────────────────────────────────────────────────
+      id       prd.<product-slug>.gaps
+      summary  where this product does not hold together, in one line
+      sources  ids of the prj.* documents and wiki.architecture
+      body     ## Promises the product does not keep  a surface a person can reach that leads
+                                                     nowhere, a journey that dead-ends, a
+                                                     capability offered on one surface and
+                                                     missing from another
+               ## Broken or unresolved integrations  calls that resolve to nothing, or to two things
+               ## Conflicting limits                 a caller giving up faster than the callee promises
+               ## Surface nobody calls               provided interfaces with no consumer in scope
+               ## What none of this proves           each row's false-positive mode, per row
 ```
 
-**Capability naming is the user's, not the code's.** If the code says `chargeCreate` and the UI
-says "Pay now", the capability is "Pay now".
+**The first paragraph of `overview.md` is the product, and it leads.** Who it is for, the problem it
+removes, what changes for them. Not what it is built out of. If a reader has to reach "Projects that
+deliver it" to find out what the product does, the document has failed at the one thing only it can
+do.
+
+**A product summarized as its parts is a missing value proposition, not a short one.** If no project
+document carries a positioning statement, that is an open question with an id in
+`open-questions.md` — never a paragraph assembled from a component list, which reads exactly like a
+researched answer and is not one.
+
+**Capability naming is the user's, not the code's.** If the code says `chargeCreate` and the UI says
+"Pay now", the capability is "Pay now". And the test that catches the near-miss: **a map whose rows
+are mostly "Manage \<noun\>" has transcribed a resource list, not found a product's capabilities.**
+One real run produced twenty rows, nine of them "Manage" followed by a table name, and passed every
+check in this document at the time.
+
+**`job it serves` is what a person was trying to get done**, and it is what makes the map readable
+by someone who does not already know the domain. Several capabilities serving one job is the normal
+case; a job column that just restates the capability means the job was never identified.
+
+**`maturity` is the controlled vocabulary from `prj.*.product`** — `shipped`, `partial`, `stubbed`,
+`dark`, `absent-by-design` — carried up unchanged. A capability map with no maturity column invites
+the reader to assume everything in it works.
 
 **`implemented by` is this product's projects; `also in` is everybody else.** A capability shared
 across two products is a real finding, so the map does not hide it — but a project listed under
@@ -136,6 +244,12 @@ across two products is a real finding, so the map does not hide it — but a pro
 **A `low`-confidence relationship may not support a capability claim.** A coincidental tail match
 between two path suffixes is not an architecture, and cost matters here: a wrong edge asserted
 confidently is worse than an edge reported as unresolved.
+
+**`gaps.md` states the gap as what happens to a person.** A fully-styled invite dialog whose submit
+button does nothing is "a member cannot be invited, and the product does not say so" — not an
+observation about an unwired handler. Which call is missing is the project document's fact, and
+`gaps.md` cites it. This file is the most technical of the three and `V16` still applies to it:
+naming the exact call here is precisely the job it is supposed to delegate downward.
 
 ---
 
@@ -177,17 +291,27 @@ projects/<project-slug>/
 │
 └── product.md ────────────────────────────────────────────────────────────────────
       id       prj.<project-slug>.product
-      summary  what a user can do here, and the limits on it, in one line
+      summary  what a person can do here, and the limits on it, in one line
       sources  paths inside this project's clone
-      body     ## Capabilities                table: capability | actor | surface | interfaces | source
+      body     ## What this is for            the job this does for a person, in one paragraph.
+                                             Where the repository states its own positioning,
+                                             quote it and cite the line
+               ## Domain language             table: term | what it means to a user | named in
+                                             code as | source
+               ## Capabilities                table: capability | actor | job it serves |
+                                             surface | maturity | interfaces | source
+               ## Journeys                    per primary actor: entry, steps, outcome — and
+                                             where it dead-ends
                ## Constraints                 table: kind | subject | value | unit | scope | source
-               ## Maturity                    which surfaces are backed by a real call, which are
-                                              served from fixtures, which are shipped dark
+               ## Direction the code implies  what is designed and not shipped, and what that
+                                             says about where this is going. Intent, never
+                                             behavior
 ```
 
 `interfaces.md` is written **before** the other three for a project: the edges it records are what
 the next project's agent reads to resolve its own outbound calls, and what `wiki.architecture` is
-built from.
+built from. `product.md` is written **last**, because a capability that cannot be reached over any
+interface is a different claim from one that can.
 
 `kind` on an interface is `http`, `grpc`, `event`, `queue`, `db` or `pkg`. `kind` on a constraint
 is `timeout`, `retry`, `rate-limit`, `page-size`, `payload-size`, `quota`, `validation`,
@@ -198,6 +322,47 @@ ten connections are both `concurrency`, and comparing them reports a conflict th
 `inbound-sla` for a limit this project imposes on callers, `outbound-call` for one it is subject
 to; the difference is what lets `gaps.md` spot a caller giving up before the callee promises to
 answer.
+
+### `product.md` is where the product vocabulary is minted
+
+Every name in `products/` comes from this file, so a resource list here is a resource list
+everywhere. Six rules, each one a way this has gone wrong:
+
+**`## What this is for` is a paragraph about a person, not a summary of the stack.** Many
+repositories state their own positioning in the first lines of their `README.md`, their landing
+copy, or their onboarding text. Where one does, quote it and cite the line — an organization's own
+sentence about what it sells beats anything derived from a call graph. Where none does, say that
+plainly and raise a question; a positioning statement is not something to compose from the schema.
+
+**A capability is named as a goal someone has.** "Invite a teammate into the workspace", not "Manage
+workspace members". The second is a resource and a verb, and it is what the product altitude
+inherits if this file writes it. UI copy, locale files and page titles are the best available source
+for the real name — cite them per row when the name comes from there.
+
+**`maturity` is one of five values, and the distinction is the point:**
+
+| Value | Means |
+|---|---|
+| `shipped` | a real call to real state, reachable by the actor named |
+| `partial` | real, but the journey does not complete — one step of it has no implementation |
+| `stubbed` | the surface exists and serves fixtures or hardcoded data |
+| `dark` | built but unreachable: no wired surface, no route, nothing an actor can hit |
+| `absent-by-design` | the repository states outright it does not do this |
+
+**`## Domain language` is the bridge, and a restated identifier is not a row.** "Environment — a
+named deployment a customer's users are pointed at, so a team can trial a change on some of them
+before all of them; `environments`" is a row. "Environment — an environment; `environments`" is
+noise with a citation on it. If a term's meaning cannot be established from copy, docs, or how it
+is used, say so — a domain term nobody can define is a genuine finding about the codebase.
+
+**`## Direction the code implies` is the most product-relevant section in the file, and the easiest
+to lose.** A stubbed page, a reserved namespace, a declared-but-unwired dependency, an operating
+rule naming a table that does not exist yet — each is direct evidence of what somebody decided to
+build, and the strongest such evidence a clone carries. Record it as direction *and* as a limit.
+One real run found five fixture-only surfaces and a dead socket layer, recorded all of it correctly
+under "what it is not", and so described an agent platform as an administration tool — every
+sentence accurate, the whole thing wrong. Label the section as intent, never as behavior: nothing
+here is a promise the product keeps today, and `## Capabilities` is where what works is recorded.
 
 **Never write a source line the tooling did not produce.** A `path:lines` entry comes from a real
 search hit — `rg --json`, `grep -n`, an editor jump — never from memory. A recalled line number is
@@ -308,6 +473,7 @@ sits. Mixing the two up is the easiest mistake here, so both are shown.
 | On disk | `files` key | Id |
 |---|---|---|
 | `wiki/README.md` | `README.md` | `wiki.readme` |
+| `wiki/portfolio.md` | `portfolio.md` | `wiki.portfolio` |
 | `wiki/architecture.md` | `architecture.md` | `wiki.architecture` |
 | `wiki/open-questions.md` | `open-questions.md` | `wiki.open-questions` |
 | `wiki/products/<s>/capability-map.md` | `products/<s>/capability-map.md` | `prd.<s>.capability-map` |
