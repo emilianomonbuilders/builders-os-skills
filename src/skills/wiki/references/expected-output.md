@@ -101,8 +101,8 @@ inventory. Two habits are what actually clear the bar:
 │
 ├── map.json ──────────────────────────────────────────────────────────────────────
 │     The meta model. Every file, every id, every relationship. No frontmatter —
-│     it is JSON. Full schema at the end of this file. Written by the orchestrator;
-│     scripts/validate.sh checks it against what is actually on disk.
+│     it is JSON. Full schema at the end of this file. Written by the orchestrator
+│     and by nothing else; scripts/validate.sh checks it against what is on disk.
 │
 ├── README.md ─────────────────────────────────────────────────────────────────────
 │     id       wiki.readme
@@ -155,12 +155,17 @@ offer, to whom, and where is it going". A reader who only ever gets the first on
 call graph and told it is a strategy. It is written in the product vocabulary and `V16` applies to
 it, so a landscape of services belongs in `architecture.md` and nowhere near this file.
 
-`open-questions.md` is one file at the root rather than a sidecar per project, and that is only
-safe because **exactly one sub-agent runs at a time**. Concurrent appends to one file lose most of
-the writes; see [workflow.md](workflow.md).
+`open-questions.md` is one file at the root rather than a sidecar per project, and that is safe
+because **no sub-agent ever writes it**. Concurrent appends to one file do lose most of the writes,
+which is why the ability was removed rather than the practice discouraged: every agent returns its
+questions, and the orchestrator writes this file once at step 6 from all of them. See
+[workflow.md](workflow.md).
 
 Question ids are `Q-<project-slug>-<nnnn>`. `searched` and `why not derivable` are mandatory —
-they are what make "I could not find it" auditable instead of the path of least resistance.
+they are what make "I could not find it" auditable instead of the path of least resistance. The
+id being namespaced by slug is also what makes the merge a concatenation: agents running at the
+same time structurally cannot collide on a question id, and nothing has to renumber. Do not
+replace it with a global counter.
 
 ---
 
@@ -308,10 +313,19 @@ projects/<project-slug>/
                                              behavior
 ```
 
-`interfaces.md` is written **before** the other three for a project: the edges it records are what
-the next project's agent reads to resolve its own outbound calls, and what `wiki.architecture` is
-built from. `product.md` is written **last**, because a capability that cannot be reached over any
-interface is a different claim from one that can.
+`interfaces.md` is written **before** the other three, and not just for this project: it is written
+in a wave of its own, for every project, before any other project document exists. The edges it
+records are what the cross-repository join at the wave barrier resolves, and what
+`wiki.architecture` is built from. It is then **amended** in the second wave — `## Consumed`'s
+`resolves to` and `## What this means for the graph`, filled in from the joined edges. It is the one
+file written across two waves: one writer per wave, never two at once, and an unamended one leaves
+`architecture.md` asserting an edge that the document a reader checks it against still calls
+unresolved.
+
+`product.md` is written **last**, because a capability that cannot be reached over any interface is a
+different claim from one that can. Under two waves that reason gets stronger rather than weaker:
+`dark` and `absent-by-design` are judgements about the whole organization, and a project documented
+first under a single sequential pass could make neither.
 
 `kind` on an interface is `http`, `grpc`, `event`, `queue`, `db` or `pkg`. `kind` on a constraint
 is `timeout`, `retry`, `rate-limit`, `page-size`, `payload-size`, `quota`, `validation`,
@@ -424,7 +438,7 @@ there is no second state directory to keep in sync.
 | `projects` | project slug → its id, its product, and the repo it was read from | `repo.sha` is what every project-level `sources` entry resolves against |
 | `repo.default_branch` | the branch the tip was taken from | Discovered per repository, never assumed. A repository whose default is `master`, `develop` or `trunk` would otherwise be read at the wrong branch, or at one that does not exist |
 | `repo.baseline_sha` | the commit the previous run described | What this run diffed against, `null` on a first run. It makes a published wiki self-describing about its own increment |
-| `relationships` | one entry per cross-project edge | the interdependency map. Authored during discovery, refined by each project's agent, rendered as `wiki.architecture` |
+| `relationships` | one entry per cross-project edge, identified by `from` + `to` + `kind` + `detail` | the interdependency map. Authored during discovery, resolved once by the orchestrator at the wave-4a barrier from what the agents returned, rendered as `wiki.architecture`. Two agents returning the same edge produce one entry, and nothing checks that |
 | `files` | path → id, summary, links | the index. `links` are the ids this file points at, in either direction |
 | `unassigned` | projects deliberately left out of every product | a repository nobody noticed and one deliberately excluded must not produce the same file |
 | `coverage` | in scope / documented / skipped | coverage that was never measured is not coverage |
@@ -459,11 +473,36 @@ waiting to be written against it.
     ├── clones/
     │   ├── last/<slug>/    the tree the documents on disk describe  (repo.baseline_sha)
     │   └── next/<slug>/    the tree this run analyzes               (repo.sha)
-    └── diff/<slug>.json    what moved between them, and which citations went stale
+    ├── diff/<slug>.json    what moved between them, and which citations went stale
+    ├── returns/<wave>/<unit>.json   what one agent produced, before a barrier merged it
+    └── delegation-plan.md  the roster, the batches, and why the plan was revised
 ```
 
 `last` is rebuilt from `<repo-root>/scripts/last-clones-hashes.sh` whenever it is missing, which is
 what makes an incremental run possible on a machine that has never seen this wiki before.
+
+### The return files
+
+Same convention and the same reason as the clones: a fixed path, disposable, gitignored, never
+committed, and never a field in `map.json`. `<wave>` is `4a`, `4b` or `5`, and `<unit>` is the
+project or product slug. The orchestrator hands each agent its exact path — an agent that derives
+one and drifts produces a return the merge never sees, which is a finished document nobody indexes.
+
+| Key | Holds | Merged how |
+|---|---|---|
+| `files` | this agent's `map.json` `files` entries, keyed from the wiki root, copied verbatim from the frontmatter it just wrote | key assignment; `V07` catches a copy that drifted |
+| `relationships` | only new or refined edges | dedupe on the edge identity above; on disagreeing confidence the lower wins and both evidence ids are kept |
+| `questions` | whole rows, `searched` and `why not derivable` included | not merged into `map.json` at all — step 6 writes `open-questions.md` from all of them at once |
+| `unresolved` | calls that could not be read statically, with their candidates | feeds `architecture.md`'s `## Unresolved calls`; two candidates is a tie and a tie is asked |
+
+The test for whether a fifth key belongs: can the orchestrator merge it with `jq`, without judgement?
+If not, it is something the orchestrator needs to *know* rather than to record, and it goes in the
+agent's final message instead.
+
+**The agent writes its return last, after its documents.** Its presence is the definition of that
+unit having finished, which is what makes a barrier a count rather than a judgement. An agent that
+dies half-way leaves orphan documents and no return; the barrier reads that as a failure and the
+retry overwrites them.
 
 ### Path and id agree, both directions
 

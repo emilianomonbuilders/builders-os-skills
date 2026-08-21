@@ -2,7 +2,13 @@
 
 Six scripts. Everything else this skill does is judgment, and a shell script is a bad place to keep
 judgment — an earlier version had seventeen of them, most doing arithmetic that only existed because
-many agents wrote at once.
+many agents wrote to one artifact at once.
+
+Agents do run at once here, ten at a time, and that is not a return to the seventeen. The difference
+is what they write: each agent writes only its own documents and its own return file, and one
+process folds those returns in at a barrier. Many writers of one artifact need reconciliation
+arithmetic. Many writers of their own artifacts, merged by one reader, need none — which is why
+this change added no script and changed none.
 
 ```
 scripts/
@@ -27,8 +33,9 @@ scripts/clone-next.sh          # after the map skeleton has provider + url per p
 scripts/clone-last.sh
 scripts/diff-snapshots.sh
 
-# mid-run, after every few project agents
-scripts/validate.sh
+# at every barrier, read filtered - see below
+scripts/validate.sh --json | jq '[.[] | select(.subject | endswith("interfaces.md"))]'  # wave 4a
+scripts/validate.sh --json | jq '[.[] | select(.subject | startswith("projects/"))]'    # wave 4b, step 5
 
 # closing
 scripts/validate.sh            # must exit 0
@@ -105,13 +112,13 @@ modified one does.
 
 **What each `status` means for the agent that reads it:**
 
-| Status | Meaning | What the project agent does |
+| Status | Meaning | What the project's agents do |
 |---|---|---|
-| `first-run` | no previous snapshot | full pass, write all four documents |
-| `unchanged` | identical trees | **no agent is spawned** — nothing to edit |
+| `first-run` | no previous snapshot | full pass, all four documents, split across the two waves |
+| `unchanged` | identical trees | **no agent is spawned, in either wave** — nothing to edit, and its `interfaces.md` from the previous run is part of the set wave 4b resolves against |
 | `changed` | the paths in `changed[]` moved | surgical edit, driven by `stale_sources` |
 | `baseline-unreachable` | the recorded commit is gone | full pass, and say so in the documents |
-| `clone-failed` | no `next` tree to read | project counted in `coverage.repos_skipped` |
+| `clone-failed` | no `next` tree to read | project counted in `coverage.repos_skipped`, before the roster is composed |
 
 **`stale_sources` is what earns this script.** It cross-references the changed paths against the
 `sources` frontmatter of the documents already written for that project, and hands the agent the
@@ -193,11 +200,18 @@ Paths in its findings are relative to the wiki root, matching the keys in `map.j
 finding reading `projects/payments-api/product.md` is `wiki/projects/payments-api/product.md` on
 disk.
 
-Run it at the end of step 7, where it must exit 0 before anything is committed. Run it mid-run too,
-after every few project agents: a finding caught after two projects is a two-minute fix, while the
-same finding caught after forty means every agent since has been resolving its calls against a wiki
-that was already wrong. It is also the tool the step 5 barrier uses — see
-[workflow.md](workflow.md).
+Run it at the end of step 7, where it must exit 0 before anything is committed. It is read-only, so
+it also runs at every barrier — the wave-4a barrier, the wave-4b barrier, and the step-5 entry
+barrier — and at each one it is read through a filter, because a mid-run wiki is incomplete by
+construction and the unfiltered output says so at length. The filters are in the run-order block
+above and in [workflow.md](workflow.md).
+
+Something is genuinely lost here and it is worth naming: the old advice was to run it after every
+few project agents, because a finding caught after two projects is a two-minute fix while the same
+finding caught after forty means every agent since has been working against a wiki that was already
+wrong. Under waves there is no "after a few" — there is the barrier. What compensates is that wave
+4a is the cheapest wave, writing one document per project, so the blast radius of a finding caught
+at its barrier is one document per project rather than four.
 
 ### What it checks, and why each check exists
 
@@ -239,3 +253,26 @@ Named here because a check nobody built reads exactly like one that passed:
   reviewer can follow, and that the addresses resolve. The step 8 review is the answer to the rest.
 - **Staleness against the provider.** `generated_at` and `repo.sha` are recorded; comparing them to
   the remote is a refresh run's job, not a validator's.
+- **That `relationships` holds each edge once.** `V12` checks that an edge's endpoints are projects
+  and that its confidence is `high` or `low`, and nothing more. With one writer a duplicate was
+  impossible; with a merge folding several agents' returns it is the default failure mode, and a
+  doubled edge renders as two integrations where there is one. The merge dedupes on
+  `from` + `to` + `kind` + `detail`; nothing verifies that it did.
+- **That a document was written by the wave that owns it.** No check can: it is a fact about the run
+  and not about the output. A project carrying all four documents whose second-wave agent never
+  returned looks exactly like one that finished.
+
+**`V08` is expectedly red between the waves, and this is the most likely misfire of the whole
+arrangement.** Wave 4a writes only `interfaces.md`, so at its barrier every project is missing three
+of its four documents and `V08` reports each one. That is the design, in the same way the step-5
+barrier's product findings are the design. Filter it out and read the rest. **Do not answer it by
+writing the missing documents:** three empty files per project with the right headings pass `V02`,
+`V03`, `V07` and `V17`, and the run then ships forty projects' worth of documents nobody wrote.
+
+Two checks gain a second meaning under fan-out, which is worth knowing when one fires:
+
+- **`V02`** — a `files` entry with nothing on disk — was a stale-index check. It is now also the
+  signature of a return merged for a document that was never written.
+- **`V03`** — a document on disk that `map.json` does not declare — is exactly what a lost return
+  looks like: the agent finished, the merge missed it, and no reader who starts at the index will
+  ever reach it. It is the check this fan-out most needed and the skill already had.

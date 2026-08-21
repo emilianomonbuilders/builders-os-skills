@@ -19,7 +19,7 @@ To exercise either skill without touching a live org, install it into a separate
 `./src/installers/install.sh --dev-mode`, choosing `[3] local` at the source prompt (see README's
 "Developing this repo"). Both validators run offline against a hand-built fixture:
 `wikify`'s needs a wiki directory with a `map.json`, and `onboard`'s needs an `onboarding/`
-directory with a `manifest.json` and its four documents — no server and no token, unless `--live`
+directory with a `manifest.json` and its five documents — no server and no token, unless `--live`
 is passed.
 
 ## Fix the source, never the install

@@ -58,10 +58,12 @@ indexes all of them. `scripts/validate.sh` checks that the map and the filesyste
 directions, that every id matches the path it sits at, and that every citation resolves. Seventeen
 checks, each one a failure that reads as success when nobody looks for it.
 
-**Exactly one sub-agent runs at a time.** That single constraint is what removes the ledger, the
-digests, the content-addressed ids and the cross-repository join an earlier version needed:
-project *N*'s agent resolves its calls by reading the interface documents projects *1..N-1* already
-wrote.
+**No sub-agent writes shared state.** Every agent writes its own documents and one return file, and
+the orchestrator merges those returns at a barrier. That single constraint is what removes the
+ledger, the digests, the content-addressed ids and the cross-repository join an earlier version
+needed - the merge is a concatenation with one dedupe rule, not a join - and it is also what lets ten
+agents run at once. One wave writes every project's interface document, a single join resolves the
+calls between them, and the next wave documents every project against the complete set.
 
 ## onboard
 
@@ -74,7 +76,8 @@ its `/admin` API, in four decisions:
 ├── README.md            entrypoint: which org, which server, as of when
 ├── decisions.md         packages allowed and declined with rationale, namespace choice
 ├── resources.md         warnings first, then customizations, then creations
-└── open-questions.md    what could not be derived, and what was searched
+├── open-questions.md    what could not be derived, and what was searched
+└── review.md            what the reviewer claimed, and what was decided about each claim
 ```
 
 **Packages** settle which thematic slices of the kit the organization consumes — `core`, `backend`,
@@ -224,6 +227,7 @@ cp -R src/skills/onboard .claude/skills/onboard
 ```
 src/skills/wiki/
 ├── SKILL.md                     the operating manual, and the only file the agent loads up front
+├── README.md                    the execution flow, for whoever maintains this repo
 ├── references/                  loaded on demand
 │   ├── expected-output.md       every file the wiki contains, with its meta model in the tree
 │   ├── workflow.md              the eight steps; preflight and discovery in detail
@@ -240,6 +244,7 @@ src/skills/wiki/
 ```
 src/skills/onboard/
 ├── SKILL.md                     the operating manual, and the only file the agent loads up front
+├── README.md                    the execution flow, for whoever maintains this repo
 ├── references/                  loaded on demand
 │   ├── api.md                   the /admin contract: endpoints, bodies, errors, permissions
 │   ├── workflow.md              the eight steps, the seven checkpoints, and how to judge a finding

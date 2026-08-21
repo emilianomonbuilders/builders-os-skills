@@ -36,14 +36,23 @@ entrypoint: `wiki/README.md` explains how to read it, and `wiki/map.json` is mac
 
 ## The rule that matters most
 
-**Exactly one sub-agent at a time.** Never two projects, never two products, never a project and a
-product. Concurrent agents overwrite each other in `map.json` and `open-questions.md`, and — more
-importantly — each project's agent resolves its outbound calls by reading the `interfaces.md` files
-that earlier projects already wrote. Run them in parallel and every one resolves against an empty
-wiki. There is no join step to recover from that.
+**No sub-agent writes shared state, and no wave releases until every agent in it has returned.**
+An agent writes its own documents and one return file; `map.json`, `open-questions.md` and every root
+file belong to the orchestrator, alone, always. Ten agents run at once, in waves with a hard barrier
+between them.
 
-Sequencing is what this skill trades fan-out for: no ledger, no digests, no content-addressed ids,
-no cross-repository join to debug.
+Both halves earn their place, and both are failures this skill has already seen:
+
+- Two agents that read `map.json` and write it back lose each other's work, and the loss is silent:
+  the file is valid JSON, it just has one agent's edits in it. That is not managed here, it is
+  removed. With no contended path left there is nothing to lock.
+- An agent still cannot resolve its outbound calls against interface documents that do not exist yet.
+  A barrier says so directly. The ordering it replaces only said it by accident, and said it wrongly
+  whenever two services called each other — which no providers-before-consumers sort can satisfy.
+
+Disjoint writes and a single merge point buy what sequencing used to: no ledger, no digests, no
+content-addressed ids, no cross-repository join to debug. The merge is a concatenation with one
+dedupe rule, and the ledger is the returns directory, which is `ls`.
 
 ## The plan
 
@@ -51,8 +60,9 @@ no cross-repository join to debug.
 - [ ] 1  Preflight   where am I, what is installed, what am I authorized to see
 - [ ] 2  Discovery   enumerate, clone both, diff them, map the architecture and the product signal
 - [ ] 3  Taxonomy    group projects into products, and name what each one offers
-- [ ] 4  Projects    one sub-agent per project, one at a time, focused by the diff
-- [ ] 5  Products    only once every project is done. One sub-agent per product
+- [ ] 4a Interfaces  every project at once, ten agents at a time - interfaces.md and nothing else
+- [ ] 4b Documents   barrier, the join, then every project again - overview, architecture, product
+- [ ] 5  Products    only once every project is done. Every product at once
 - [ ] 6  Root        portfolio.md, architecture.md, open-questions.md, README.md
 - [ ] 7  Record      validate, record the hashes, verify them, commit
 - [ ] 8  Review      a fresh agent reviews adversarially; then the PR
@@ -90,7 +100,10 @@ told what that something is.
 A fixed set of files, three frontmatter fields on each — `id`, `summary`, `sources`. The clones live
 at `.buildersos/wikify/clones/{last,next}/<slug>` and are gitignored, so the commit each document was
 generated from is recorded in `<repo-root>/scripts/last-clones-hashes.sh`. That record and one
-`.gitignore` line are the only things this skill writes outside `wiki/`.
+`.gitignore` line are the only things this skill **commits** outside `wiki/`. The run's own working
+state lives beside the clones and is thrown away with them: `diff/` per project, `returns/<wave>/`
+where each agent leaves what the orchestrator merges, and `delegation-plan.md`, the roster and the
+revision log for the waves.
 [expected-output.md](references/expected-output.md) has the meta model of every one of them.
 
 ## Gotchas
@@ -125,6 +138,32 @@ Each of these is a failure that has already happened in tools of this kind.
 
 - **Never document generated code as intent.** A `*_pb.go` or `.generated.*` file says what a
   generator emitted, not what anyone decided. Cite the generator's config, or raise a question.
+
+- **A lost return is a document nobody indexed.** The agent wrote its files; the orchestrator merged
+  the batch it remembered rather than the directory it has, and one return was still landing when the
+  glob ran. `map.json` has no entry for it, `README.md` never lists it, and every reader who starts at
+  the index follows a path that does not exist. The merge is a fold over the whole returns directory,
+  never over a remembered list, and `V03` is the check.
+
+- **A project that fails the first wave poisons everybody else's resolution.** Its `interfaces.md`
+  was never written, so every real integration into it resolves to nothing and gets recorded as a
+  dangling call — a fabricated finding about working code, in the section readers trust most. A
+  project that fails is recorded as not documented, and calls into it say the target is not
+  documented, never that it does not exist.
+
+- **The same edge, claimed twice, merged twice.** The caller's agent and the callee's agent both
+  return the edge between them. Concatenating instead of deduping puts one integration in
+  `architecture.md`'s edge table twice and doubles an arrow in the mermaid graph, where it reads as
+  two facts corroborating each other.
+
+- **`jq '...' wiki/map.json > wiki/map.json` truncates the file before `jq` reads it.** One at a time
+  that lost one agent's edits. Folding a batch, it loses the entire index. Write `map.json.tmp` and
+  `mv` it into place.
+
+- **Three missing documents per project at the first barrier are the design, not a finding.** `V08`
+  will report them, because wave 4a writes only `interfaces.md`. An agent that "fixes" that writes
+  three empty documents per project, and every one of them passes the other checks if it has the
+  headings.
 
 - **Do not traverse the wiki itself, or this skill's source repo.** Exclude the host repository,
   anything holding a `wiki/map.json`, and `buildersos-helper-skills`. Without this, the second run

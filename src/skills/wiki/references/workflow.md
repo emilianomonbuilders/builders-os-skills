@@ -1,13 +1,16 @@
 # Workflow
 
-Eight steps. Work them in order; each one's output is the next one's input.
+Eight steps. Work them in order; each one's output is the next one's input. Step 4 is two waves of
+agents with a hard barrier between them, and the barrier — not the order the agents happen to run in
+— is what makes the first wave's output the second wave's input.
 
 ```
 - [ ] 1  Preflight   where am I, what is installed, what am I authorized to see
 - [ ] 2  Discovery   enumerate, clone both, diff them, map the architecture and the product signal
 - [ ] 3  Taxonomy    group projects into products, and name what each one offers
-- [ ] 4  Projects    one sub-agent per project, one at a time, focused by the diff
-- [ ] 5  Products    only once every project is done. One sub-agent per product
+- [ ] 4a Interfaces  every project at once, ten agents at a time - interfaces.md and nothing else
+- [ ] 4b Documents   barrier, the join, then every project again - overview, architecture, product
+- [ ] 5  Products    only once every project is done. Every product at once
 - [ ] 6  Root        portfolio.md, architecture.md, open-questions.md, README.md
 - [ ] 7  Record      validate, record the hashes, verify them, commit
 - [ ] 8  Review      a fresh agent reviews adversarially; then the PR
@@ -18,23 +21,44 @@ Two directories are called `scripts/` and they are not the same one. **The skill
 repository's** `<repo-root>/scripts/last-clones-hashes.sh` is generated output, committed, and is
 the only file this skill writes outside `wiki/` besides one `.gitignore` line.
 
-## Critical: one sub-agent at a time
+## Critical: the orchestrator is the only writer of shared state
 
-**Never run two sub-agents concurrently. Not two projects, not two products, not a project and a
-product.** This is the single hardest rule in this skill, and it is not a resource limit.
+**No sub-agent writes `map.json`, `open-questions.md`, or any file outside its own directory.** An
+agent writes its documents and one return file; the orchestrator merges that return. This is the
+single hardest rule in this skill, and everything else about the fan-out follows from it.
 
-Two reasons, both of which have already broken runs of tools like this one:
+Two invariants. They are invariants rather than a schedule because a schedule cannot be checked and
+these can:
 
-1. **Shared writes.** Every agent appends to `map.json` and `open-questions.md`. Two agents that
-   read the same file and write it back lose each other's work, and the loss is silent — the file
-   is valid JSON, it just has one agent's edits in it.
-2. **The join is sequential, not arithmetic.** There is no cross-repository join step in this
-   skill. Project *N*'s agent resolves its outbound calls by reading the `interfaces.md` documents
-   projects *1..N-1* already wrote. Run them in parallel and every one of them resolves against an
-   empty wiki, so `relationships` comes out empty and nobody notices.
+1. **Every path has exactly one writer.** `wiki/projects/<slug>/*` belongs to that project's agent
+   for that wave, `wiki/products/<slug>/*` to that product's agent, and `map.json`,
+   `open-questions.md` and every root file to the orchestrator — alone, always. Two agents that
+   read `map.json` and write it back lose each other's work, and the loss is silent: the file is
+   valid JSON, it just has one agent's edits in it. That failure is not managed here, it is removed.
+   With no contended path left there is nothing to lock, and so no lock to forget.
+2. **Every set this run needs is recomputable from disk.** What was dispatched, what returned, what
+   merged, what is still pending — none of it lives only in the orchestrator's context. After a
+   compaction the whole run state comes back from `ls` and one `jq` over `summary.json`. An
+   orchestrator that merges the batch it remembers rather than the directory it has is how a
+   finished document ends up in no index.
 
-If a step looks parallelizable, it is not. Fan-out is what this design trades away in exchange for
-having no ledger, no digests, no content-addressed ids, and no join to debug.
+And one rule about the barriers themselves:
+
+**A barrier is a count, not a pause.** The roster is fixed before wave 4a starts, from the diff
+statuses, so a barrier knows exactly how many returns it is waiting for. It releases when every
+project on the roster has returned, or has been retried once and recorded as failed — never when
+enough have come back for the run to look finished. Wave 4b resolving against 39 of 40 interface
+documents is the old resolve-against-an-empty-wiki failure wearing a better disguise: it produces a
+wiki in which one project has no consumers, and nothing on disk says that was a timing artifact.
+
+The rule here used to be "exactly one sub-agent at a time", and what it bought was the absence of a
+ledger, of digests, of content-addressed ids, and of a cross-repository join to debug. Disjoint
+writes and a single merge point buy the same thing: the merge is a concatenation with one dedupe
+rule, not a join, and the ledger is the returns directory, which is `ls`.
+
+Return files live at `.buildersos/wikify/returns/<wave>/<unit>.json`, inside the tree preflight gate
+5 already put in `.gitignore`. Nothing new needs ignoring, and nothing under `.buildersos/` is ever
+committed.
 
 ---
 
@@ -240,7 +264,9 @@ A project calling itself is a true fact and a useless edge: note it in that proj
 `interfaces.md` and keep it out of `relationships`.
 
 **8. Fill in the edges.** `map.json` now has every project, its default branch, and every edge you
-could establish. Steps 4 and 5 fill in `files` as the documents get written.
+could establish. The orchestrator fills in `files` at each barrier from the agents' return files,
+and nothing else writes `map.json` after discovery ends. A `files` entry merged for a document that
+was never written is what `V02` catches.
 
 ---
 
@@ -287,31 +313,149 @@ are worth learning before forty agents document it.
 
 ---
 
-## 4. Projects — one sub-agent at a time
+## 4. Projects — two waves and a barrier
 
-One agent per project, strictly sequential. Order the projects so that providers come before their
-consumers where you know the direction; otherwise take the largest first.
+One agent per project per wave, ten at a time. Wave 4a writes every project's `interfaces.md` and
+nothing else. The barrier then resolves the cross-repository calls once, for everybody. Wave 4b
+writes the remaining three documents against a complete picture.
 
-Skip any project whose `diff/<slug>.json` says `unchanged`. An empty diff has nothing to edit, and
-re-reading a repository to confirm it is identical is the whole cost this design removes.
+**Do not order the projects.** The earlier version of this step ran them one at a time and told you
+to put providers before their consumers. That ordering can never satisfy two services that call each
+other, and it made the quality of a project's cross-repository resolution a function of where it
+happened to sit in a list: the first project resolved against nothing, the last against everything.
+The barrier makes it uniform. Parallelism is what pays for the barrier; the barrier is what makes the
+resolution correct.
 
-Hand each remaining agent exactly six things:
+### The roster, composed once
+
+Read `.buildersos/wikify/diff/summary.json` and compose the roster before either wave starts. Both
+waves run the same project set.
+
+- **Skip any project whose status is `unchanged`.** An empty diff has nothing to edit, and re-reading
+  a repository to confirm it is identical is the whole cost this design removes. Its `interfaces.md`
+  is already on disk from the previous run and is part of the complete set wave 4b resolves against
+  — say so in the plan, or a 4b agent reads a document no agent wrote this run and treats it as
+  missing.
+- **Resolve `clone-failed` into `coverage.repos_skipped` now**, not part-way through a wave.
+- Everything else — `first-run`, `changed`, `baseline-unreachable` — is on the roster.
+
+### The delegation plan
+
+Write the roster, the batches and the waves down at `.buildersos/wikify/delegation-plan.md` before
+dispatching anything. It is the orchestrator's own file, it is gitignored, and it is thrown away with
+the clones. It holds the roster per wave, which projects sit in which batch, and a revision log. It
+is rewritten rather than appended to, and every revision records three things: what triggered it,
+which projects it affects, and what changed.
+
+**A mutual dependency is a non-event here, and that is the point.** Project A calling B while B calls
+A has nothing to order, because wave 4a takes no input from any other repository — every agent
+reads one clone and writes one document. By the time either end is documented in 4b, both interfaces
+exist. Do not reintroduce an ordering to "handle" the cycle. Ordering is the thing that cannot handle
+it.
+
+Other discoveries do invalidate a plan, and the response to every one of them is the same: **stop
+dispatching, revise the plan, recompute the pending set from disk, dispatch again.** Never re-plan
+from memory, and never let a revision widen the scope without saying that it did.
+
+| What you discover | How the plan changes |
+|---|---|
+| A repository's interfaces show it is several independently deployed services | The roster was wrong. Add the new units and run 4a for them before the barrier releases |
+| Two repositories expose byte-identical surfaces — a service and the starter kit it was seeded from | The tie is a human's to break. Hold both out of 4b, ask, then dispatch them in a corrective batch |
+| A shared library, vendored client or starter kit that many repositories describe | Document it in an earlier 4b batch and hand its document to every dependent in the later ones. Batches inside a wave may be ordered; the wave is still parallel |
+| A 4a agent failed twice | Record the project as not documented. Every dependent's 4b prompt then says its target is not documented — never that the target does not exist |
+| A 4b agent returns an edge the barrier's join missed, after its neighbours were dispatched | A corrective batch for the affected projects, after the wave and before the step-5 barrier |
+| A provider truncated a tree, or a clone came back partial | Everything derived from it is a lower bound. Re-plan those units to a smaller stated scope, and have their documents say so |
+
+None of these is exotic, and the list is not closed. Each one is a run where the plan written at the
+start stopped describing the work half-way through, and the failure is always the same shape:
+dispatching the rest of a plan that is no longer true.
+
+### What a batch is
+
+**A batch is exactly the set of agents dispatched in one message, and the batch barrier is the return
+of that message's tool calls.** That is what keeps the in-flight set out of memory. While a batch is
+in flight it *is* the last message, which cannot be compacted away; once it is not in flight, the
+returns directory holds the answer.
+
+- **Ten agents at a time, at most.** Fewer when a provider is rate-limiting, when the clones are
+  large, or when the machine is loaded.
+- Never mix waves in one batch, and never mix a project agent with a product agent.
+- Dispatch the next batch only after the current one has returned and been merged.
+
+Every prompt names the unit, its clone, its diff, its `map.json` entry, the product offer sentence,
+[expected-output.md](expected-output.md), **the exact files it may write**, and **the exact return
+path**. The prohibition on writing shared state goes in every prompt, not only here: an agent handed
+`expected-output.md` reads a `map.json` schema and will otherwise conclude it is expected to maintain
+it.
+
+### Wave 4a — interfaces
+
+Hand each agent six things:
 
 1. the tree to analyze, `.buildersos/wikify/clones/next/<slug>/`
-2. the previous tree, `.buildersos/wikify/clones/last/<slug>/` — only when the diff says `changed`,
-   because that is the only case where reading the old version of a file tells it anything
-3. its diff, `.buildersos/wikify/diff/<slug>.json`
-4. its `map.json` entry — slug, id, product
-5. [expected-output.md](expected-output.md), and the wiki root `wiki/` so it can read the
-   `interfaces.md` of projects already documented
-6. **the one-sentence offer of the product this project belongs to**, confirmed at step 3, plus the
-   product-signal artifacts discovery step 6 found in this clone — the positioning copy, the locale
-   files, the stubs. Without these an agent reads a repository and reports what is in it; with them
-   it reports what part of a product this is.
+2. the previous tree, `.buildersos/wikify/clones/last/<slug>/` — only when the diff says `changed`
+3. its diff, `.buildersos/wikify/diff/<slug>.json`, with `stale_sources` filtered to the entries
+   naming `interfaces.md`
+4. its `map.json` entry — slug, id, product — and the edges discovery already authored for it
+5. [expected-output.md](expected-output.md)
+6. **the one-sentence offer of the product this project belongs to**, confirmed at step 3
 
-Tell it to write `interfaces.md` first, then `overview.md`, `architecture.md`, and `product.md`
-last; to append any question it could not answer to `open-questions.md`; and to add its four files
-to `map.json` `files` plus any new edge to `relationships`.
+**Do not hand wave 4a the wiki root.** There is nothing in it from this run, and an agent told to read
+it will read the previous run's documents and believe they are current.
+
+Tell it: write `interfaces.md`, and nothing else. Fill `## Consumed`'s `resolves to` from the edges in
+its `map.json` entry where one exists, and `pending join` where none does. Do not open `map.json`, do
+not open `open-questions.md`, do not write into any other project's directory. Write the return file
+last.
+
+### The barrier, and the join
+
+The barrier releases when every project on the roster has an `interfaces.md` on disk or has been
+recorded as failed. Then run the cross-repository join **once**, over the interface documents.
+
+Take the `## Provided` and `## Consumed` tables of every `interfaces.md` and apply the same
+normalization table and the same four rules as discovery step 7: a gateway prefix matches on the
+longest common suffix and drops to `low`, fewer than two path segments never matches, a tie is asked
+rather than picked, and a dynamic target is a finding rather than a gap. Discovery ran that join
+against raw greps of forty clones; this one runs it against forty derived and cited surfaces, which
+is strictly better evidence for the same question. Merge the result into `relationships`.
+
+Running the join here rather than inside each 4b agent is what keeps wave 4b cheap: one normalization
+instead of forty agents' interpretations of one table, one place for a tie to land instead of forty
+half-ties, and no agent has to read forty interface documents to resolve three calls.
+
+### Wave 4b — the other three documents
+
+Fresh agents, not the 4a ones resumed. Holding forty agents open across a barrier is the definition of
+losing track of what is in flight, a 4a agent that failed cannot be resumed at all, and statelessness
+is what makes a batch retryable. The re-read costs less than it looks: 4a read routers, clients,
+handlers and interface definitions, and 4b reads mostly the other half — manifests whole,
+positioning copy, locale files, migrations, stubs and entrypoints. The clone is pinned at the same
+commit for both waves, so the two passes cannot legitimately disagree; if they do, one of them is
+wrong, and that is a review finding rather than a race.
+
+Hand each agent the six things above — without the `interfaces.md` filter on the diff — plus:
+
+7. its own `interfaces.md`, which is a cited index into its own clone
+8. its resolved edges out of the merged `map.json`, and the `interfaces.md` of the projects on the
+   other end of them, whole
+9. one line per project for everything else, straight from `map.json` `.files[].summary`: already
+   written, already short. An agent that needs a surface it cannot find there may `grep -l` across
+   `wiki/projects/*/interfaces.md`. It may not read them all
+10. for any project whose 4a agent failed, that its target is **not documented** — never that the
+    target does not exist
+
+Tell it to write `overview.md`, then `architecture.md`, then `product.md` last, and to amend its own
+`interfaces.md` — `## Consumed`'s `resolves to` and `## What this means for the graph` — from the
+joined edges. **That amendment is not optional.** Leave it out and `architecture.md` asserts an edge
+that the document a reader checks it against still calls unresolved, and the document is the one they
+believe. `interfaces.md` is the only file written in two waves: one writer per wave, never two at
+once. Same prohibitions — not `map.json`, not `open-questions.md`, not another project's directory.
+Return file last.
+
+`product.md` stays last, and the reason is stronger than it was. A capability that cannot be reached
+over any interface is a different claim from one that can, and `dark` and `absent-by-design` are
+org-wide judgements. A project documented first under the old sequence could make neither.
 
 `product.md` is the one that decides whether this run produces product documentation, so say these
 four things in the prompt rather than trusting the contract to carry them:
@@ -331,7 +475,7 @@ four things in the prompt rather than trusting the contract to carry them:
 
 ### On a refresh, edit surgically
 
-A first run writes the four documents. A refresh **edits them**, and the diff says where. Six rules,
+A first run writes the four documents. A refresh **edits them**, and the diff says where. Seven rules,
 each covering a different way this goes wrong:
 
 - **An unchanged file's citations still hold.** Same content at the new commit means the same line
@@ -349,19 +493,165 @@ each covering a different way this goes wrong:
 - **Say what moved.** If a document's meaning changed, its `summary` probably has to change with it.
   A summary that describes last month's code is worse than no summary, because `README.md` and
   `map.json` repeat it.
+- **Split `stale_sources` by wave.** Entries naming this project's `interfaces.md` belong to wave 4a;
+  everything else belongs to 4b. Hand an agent the whole list and it edits documents its wave does
+  not own, the other wave's agent edits them again, and the result is churn presented as work —
+  which the step-8 reviewer is already looking for.
 
-**The orchestrator does not read repository source code.** Its job is to sequence agents and keep
-`map.json` coherent. Reading files here is how a run exhausts its context around the fortieth
-repository — and a summary written by something that has not read the code is the second-hand
-confident description this whole design is built to avoid.
+**The orchestrator does not read repository source code.** Its job is to compose the waves, hold the
+barriers, and be the only writer of `map.json` and `open-questions.md`. Reading files here is how a
+run exhausts its context around the fortieth repository — and a summary written by something that
+has not read the code is the second-hand confident description this whole design is built to avoid.
 
-After each agent returns: confirm its four files exist and its `map.json` entries are there, then
-start the next one. A failed agent is retried once, then recorded in `coverage.repos_skipped` with
-the reason.
+That argument gets stronger under fan-out, not weaker, because ten returns now land at once. So:
+**the return file is merged and never read; the final message is read and never merged.** Anything
+that folds into `map.json` goes in the file, and the orchestrator merges it with `jq` and reads the
+printed counts. Anything the orchestrator needs to *know* — a truncated tree, a tie that needs a
+person, a manifest that could not be read whole — goes in the agent's final message, in a few
+lines. Forty returns read into context exhausts the run at a barrier instead of at the fortieth
+repository.
+
+### The return file
+
+One file per agent per wave, at a path the orchestrator **hands it** rather than one the agent
+derives: a derivation that drifts produces a return the merge never sees, which is a finished
+document nobody indexes. A retry overwrites the same path. There is never a `-2`.
+
+```
+.buildersos/wikify/returns/4a/<project-slug>.json
+.buildersos/wikify/returns/4b/<project-slug>.json
+.buildersos/wikify/returns/5/<product-slug>.json
+```
+
+Four keys. `files` carries the `map.json` entries for the documents this agent wrote, keyed exactly
+as `map.json` keys them — `projects/<slug>/interfaces.md`, never `wiki/projects/...` — and copied
+verbatim from the frontmatter the agent just wrote, which is what makes `V07` at the next barrier a
+real check on it rather than a formality. `relationships` carries only new or refined edges.
+`questions` carries whole rows, `searched` and `why not derivable` included. `unresolved` carries the
+calls that could not be read statically, with their candidates. The test for whether a fifth key
+belongs: can the orchestrator merge it with `jq`, without judgement? If not, it goes in the final
+message.
+
+**The agent writes it last, after its documents.** That makes it the commit record of that unit: an
+agent that dies half-way leaves orphan documents and no return, the barrier reads that as a failure,
+and the retry overwrites the orphans. It is crash atomicity with no lock and no marker file, and it
+works only because of the ordering — so it belongs in the agent's prompt, not only here.
+
+### The merge
+
+At each batch barrier fold **the whole wave's returns directory** into `map.json` — not the batch
+you remember dispatching. The fold is idempotent: `files` is key assignment and `relationships` is
+dedupe, so re-merging a return that was already merged changes nothing. An orchestrator unsure
+whether it merged simply merges again, which is why returns are never deleted.
+
+First the guard. Two returns claiming the same file key means two agents wrote one document, and it
+must print `[]`:
+
+```sh
+jq -s '[.[].files // {} | keys[]] | group_by(.) | map(select(length > 1) | .[0])' \
+   .buildersos/wikify/returns/4a/*.json
+```
+
+Then the fold. `map.json` is the first input, and the write goes to a temp file and is moved into
+place — `jq '...' wiki/map.json > wiki/map.json` truncates the file before `jq` reads it and takes
+the whole index with it:
+
+```sh
+jq -s '
+  .[0] as $map | .[1:] as $rets
+  | $map
+  | .files = reduce $rets[] as $r (.files // {}; . + ($r.files // {}))
+  | .relationships = (
+      ((.relationships // []) + [ $rets[] | (.relationships // [])[] ])
+      | group_by([.from, .to, .kind, .detail])
+      | map(.[0] + {
+          confidence: (if any(.[]; .confidence == "low") then "low" else "high" end),
+          evidence:   ([ .[].evidence // empty | split(", ")[] ] | unique | join(", "))
+        })
+    )
+' wiki/map.json .buildersos/wikify/returns/4a/*.json > wiki/map.json.tmp \
+  && mv wiki/map.json.tmp wiki/map.json
+```
+
+Three decisions that expression encodes. Each is a rule, not a preference:
+
+- **An edge's identity is `from` + `to` + `kind` + `detail`.** Append instead of dedupe and one
+  integration appears twice in `architecture.md`'s edge table and as a doubled arrow in the mermaid
+  graph, where it reads as two independent facts corroborating each other.
+- **When the two sides disagree on confidence, the lower wins and both evidence ids are kept.** A
+  caller that read a literal path says `high`; a callee reached through a templated base says `low`.
+  Taking whichever merged last makes the map depend on batch order, and two runs over identical code
+  then disagree. It resolves to `low` because a wrong edge asserted confidently is worse than an edge
+  reported as unresolved. Both ids stay, because an edge only one side saw is a finding.
+- **Two sides disagreeing about the target is a tie, not a merge.** Ask, and put the answer in
+  `map.json` so the next run does not re-ask it.
+
+`evidence` is split back into its ids before it is uniqued, and that is not a stylistic detail. An
+already-merged edge carries `"prj.a.interfaces, prj.b.interfaces"` as one string; unique it whole and
+the second fold produces every id twice, the third produces four. The fold has to survive being run
+again, because "merge again if unsure" is the whole reason returns are never deleted.
+
+Questions are not merged here at all. They stay in the returns until step 6 writes
+`open-questions.md` in one pass. `Q-<project-slug>-<nnnn>` is namespaced by slug, so parallel agents
+structurally cannot collide on a question id and a merge never has to renumber. Do not "fix" that
+into a global counter.
+
+### After every batch
+
+Print five lines. Every one is derived from disk; none is derived from memory.
+
+```
+batch 3 of 5, wave 4a
+  roster 18   returned 15   missing 0
+  file-key overlap:      []
+  merged:                +5 files  +7 relationships
+  validate.sh, filtered: []
+```
+
+The pending set is the roster minus what is on disk:
+
+```sh
+jq -r '.projects[] | select(.status != "unchanged" and .status != "clone-failed") | .project' \
+   .buildersos/wikify/diff/summary.json | sort > "$TMPDIR/roster"
+ls .buildersos/wikify/returns/4a 2>/dev/null | sed 's/\.json$//' | sort \
+  | comm -23 "$TMPDIR/roster" -
+```
+
+**A missing return is a failed agent, whatever its final message said.** The file is the evidence; the
+claim is not.
+
+`validate.sh` is read-only, so it runs at every barrier — read filtered, exactly as the step-5
+barrier already teaches. During wave 4a every project is missing three of its four documents and
+`V08` will say so, which is the design and not a finding:
+
+```sh
+scripts/validate.sh --json | jq '[.[] | select(.subject | endswith("interfaces.md"))]'   # wave 4a
+scripts/validate.sh --json | jq '[.[] | select(.subject | startswith("projects/"))]'     # wave 4b
+```
+
+Both must be `[]`. **Do not answer a wave-4a `V08` by writing the three missing documents.** Three
+empty files per project with the right headings pass `V02`, `V03`, `V07` and `V17`, and the run then
+ships forty projects' worth of documents nobody wrote.
+
+`V03` — a document on disk with no entry in `map.json` — is the check this fan-out most needed
+and the skill already had. It is exactly what a lost return looks like.
+
+### When an agent fails
+
+**A batch never retries inside itself.** A missing return does not hold the barrier open; it goes into
+the wave's retry pool.
+
+The pool is dispatched as its own batch after the wave's last regular batch and before the wave
+barrier, and it is retried once. Still missing after that and the project goes into
+`coverage.repos_skipped` with the reason, is dropped from wave 4b, and is recorded as **not
+documented**. Every other project's calls into it are then described as reaching a target that is not
+documented, never a target that does not exist. Without that rule one failed agent turns every real
+integration into that repository into a fabricated dangling-call finding, in the section readers
+trust most.
 
 ---
 
-## 5. Products — one sub-agent at a time
+## 5. Products — one wave
 
 **Nothing here starts until every project is finished.** A capability map assembled from half the
 projects is not partially right; it is wrong in the way that reads as complete, and no later step
@@ -385,13 +675,18 @@ scripts/validate.sh --json | jq '[.[] | select(.subject | startswith("projects/"
 Empty array, and the project stage is done. Anything else, and it is not: fix that first, because a
 product document built on a missing project document cites something no reader can follow.
 
-One agent per product, sequential. Its inputs are the project documents, `map.json`, and the
-one-sentence offer confirmed at step 3 — **not the clones**. That restriction is the point: with no
-access to source, a product agent cannot introduce a fact, only frame the ones the project level
-already established.
+One agent per product, all of them at once, ten at a time. Product agents have no ordering
+constraint of any kind — they read the project documents and never each other — and they were
+sequential before only because everything was. Their inputs are the project documents, `map.json`,
+and the one-sentence offer confirmed at step 3 — **not the clones**. That restriction is the point:
+with no access to source, a product agent cannot introduce a fact, only frame the ones the project
+level already established.
 
 It writes `overview.md`, `capability-map.md` and `gaps.md`, citing project document ids in
-`sources`. A `low`-confidence relationship may not support a claim.
+`sources`. A `low`-confidence relationship may not support a claim. It returns its `files` entries
+and its questions in `.buildersos/wikify/returns/5/<product-slug>.json`, written last, exactly as a
+project agent does; the alternative is a product agent writing `map.json` directly, which puts the
+one defect this design removes in the last place anyone would look for it.
 
 Give it the altitude rules too, because this is where they are either applied or lost:
 
@@ -408,6 +703,12 @@ Give it the altitude rules too, because this is where they are either applied or
   invites every reader to assume all of it works.
 - **`gaps.md` states each gap as what happens to a person.** Which call is missing is the project
   document's fact, one citation away.
+- **`capability-map.md`'s `also in` column is derived from the `prj.*.product` documents, never from
+  a sibling product's capability map.** Under a sequential step 5 an agent could read the product
+  documented before it, and some of them did. A product document cites project documents and nothing
+  else — `V10` enforces exactly that — and it is what makes this wave order-independent by
+  construction. Two products serving one job is a real finding, and it lands in `portfolio.md`'s
+  `## Where products overlap`, which the orchestrator writes at step 6 with all of them in view.
 
 ---
 
@@ -423,7 +724,20 @@ Write these yourself; they are assembly, not investigation.
   Written in the product vocabulary: a landscape of services belongs in `architecture.md`.
 - **`architecture.md`** — the mermaid landscape and the edge table, straight from
   `map.json` `relationships`. Unresolved and dynamic calls get their own section.
-- **`open-questions.md`** — every question the agents appended, plus any the discovery step raised.
+- **`open-questions.md`** — generated here in one pass, from the `questions` in every return file
+  plus any the discovery step raised. No agent has written this file and neither have you until now,
+  which is what makes concurrent appends a problem that does not exist rather than one that is
+  scheduled around. Sort by id so the output does not depend on the order the batches happened to
+  run in:
+
+  ```sh
+  jq -rs '[ .[] | (.questions // [])[] ] | sort_by(.id) | .[]
+          | "| \(.id) | \(.question) | \(.blocks | join(", ")) | \(.searched) | \(.why_not_derivable) |"' \
+     .buildersos/wikify/returns/*/*.json
+  ```
+
+  Then count: questions in the returns against rows in the file. A difference is a return that was
+  merged for its `files` and never revisited for its questions, and it is reported as a number.
 - **`README.md`** — the summaries out of `map.json` `files`, plus the coverage numbers. The
   Products table carries each product's offer, not a summary of its parts; `portfolio.md` is the
   first thing "How to read this wiki" points a reader at.
@@ -473,10 +787,18 @@ back to the commits this wiki cites.
 Spawn **one sub-agent with clean context** to review what this run produced, before anyone is asked
 to merge it.
 
-It is the only reader of this wiki that has not spent the run producing it. You have just sequenced
-forty agents and hold a compressed summary of what you believe you wrote, which makes you the worst
-available judge of whether it is honest. `validate.sh` proves the wiki is structurally coherent; no
-check can tell whether a sentence is true.
+It is the only reader of this wiki that has not spent the run producing it. You have just run forty
+agents in two waves, merged their returns, and hold a compressed summary of what you believe you
+wrote, which makes you the worst available judge of whether it is honest. `validate.sh` proves the
+wiki is structurally coherent; no check can tell whether a sentence is true.
+
+**One reviewer, not a wave of them.** Everything else in this skill fans out, and this is the place
+not to. The reviewer is not doing per-project work: the defects a parallel run produces are seams
+between documents written without sight of each other, and a reviewer handed a slice cannot see a
+seam by definition. Two reviewers would also need their judgements merged, and nothing can validate
+that merge. If a very large wiki makes the citation spot-checks too heavy for one context, delegate
+*those* — they are per-project and mechanical — to read-only sub-reviewers that return findings,
+and let the one reviewer compose the report. Never fan out the seam checks.
 
 **The reviewer writes nothing.** Not the wiki, not `map.json`, not a fix. State that in the prompt,
 because an agent handed a list of defects will start correcting them, and a reviewer that edits is no
@@ -495,6 +817,16 @@ The prompt, ready to use:
 > - `git diff <base>...HEAD -- wiki/` and any new files it added
 > - `wiki/map.json`, and `.buildersos/wikify/diff/summary.json` for what the run claimed to cover
 > - the clones under `.buildersos/wikify/clones/next/`, so you can open a cited file and check it
+> - `.buildersos/wikify/returns/`, a second and independent record of what each agent actually
+>   produced, and `.buildersos/wikify/delegation-plan.md`, which says which projects were documented
+>   in which batch and which wave
+>
+> **This run was parallel.** Projects were documented ten at a time in two waves: every
+> `interfaces.md` first, then a single cross-repository join, then the other three documents. Agents
+> in the same batch could not see each other's work, and no agent wrote `map.json` or
+> `open-questions.md` — the orchestrator merged their return files. The last seven items below are
+> the failures that arrangement introduces, and the delegation plan is what tells you which documents
+> were written blind to which others.
 >
 > Work through this list. Each item is a failure this skill has seen before, not a matter of taste:
 >
@@ -532,6 +864,26 @@ The prompt, ready to use:
 >     that is `architecture.md` with the diagram removed
 > 17. product prose that cites inline every other sentence — "per `prj.x.product`, …" — where
 >     `sources` and the evidence columns already carry it
+> 18. a duplicated entry in `relationships`, or one edge carrying two confidences or two details —
+>     the signature of a merge that appended where it should have deduped. It reads in
+>     `architecture.md` as two integrations where there is one
+> 19. a `files` entry with no document on disk, or a document on disk with no entry — a return file
+>     dropped rather than merged. `V02` and `V03` catch it mechanically; your job is to check it was
+>     answered by writing the document, not by editing the map to match a stale return
+> 20. an `interfaces.md` whose `## Consumed` still reads `pending join`, or still calls a call
+>     unresolved, while `map.json` holds a resolved edge for it — or the reverse. Wave 4b never
+>     amended what the join settled, and the document is the one a reader believes
+> 21. an edge in one project's `## Consumed` with nothing matching in the other project's
+>     `## Provided`, or the reverse. Nobody reconciles by reading any more, so the join is the only
+>     thing that would have caught it
+> 22. question accounting, in both directions: a question in a return file that never reached
+>     `open-questions.md`, and a row in `open-questions.md` that no return produced. Count both
+> 23. two documents written in the same batch describing the same shared library, starter kit or
+>     vendored client in incompatible terms — or one capability appearing in two products'
+>     capability maps under different names or different maturities. Sequentially the second agent
+>     read the first; now nothing does, and nothing mechanical catches it
+> 24. a project counted in `coverage.repos_documented` whose wave-4b return is absent — a project
+>     that got its interfaces and nothing else, counted as documented
 >
 > Return: findings ranked most severe first, each naming the file, the rule broken, and the evidence
 > you checked. Then a **What I could not check** section. A reviewer that reports only what it
