@@ -43,6 +43,11 @@ entrypoint rather than assuming one.
 - **Reports what did not connect.** Calls resolving to nothing, interfaces nobody calls, links with
   two equally plausible targets, calls too dynamic to read statically. None of it is visible from
   inside a single repository.
+- **Records what actually crosses each interface.** Every field of every interface — name, type,
+  whether it is required, what constrains it, and what it means — and, for a user-facing project,
+  every page, the flow it belongs to, and the fields it shows. Cross-referenced at the barrier, so
+  the wiki can answer the question a feasibility check actually asks: what the code already returns
+  and nobody renders, and what exists that nothing calls.
 - **Separates what is proven from what is inferred.** Project documents cite a file and a line
   range in a clone at a pinned commit. Product documents cite project documents and may not cite
   code at all - `validate.sh` fails the build if one does.
@@ -55,7 +60,7 @@ entrypoint rather than assuming one.
 
 Three frontmatter fields on every file - `id`, `summary`, `sources` - and one `map.json` that
 indexes all of them. `scripts/validate.sh` checks that the map and the filesystem agree in both
-directions, that every id matches the path it sits at, and that every citation resolves. Seventeen
+directions, that every id matches the path it sits at, and that every citation resolves. Nineteen
 checks, each one a failure that reads as success when nobody looks for it.
 
 **No sub-agent writes shared state.** Every agent writes its own documents and one return file, and

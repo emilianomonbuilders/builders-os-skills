@@ -86,7 +86,7 @@ flowchart TD
 
     subgraph STEP4A ["4a · Interfaces — one wave"]
         direction TB
-        A1["batch of up to 10 agents: interfaces.md only, resolves-to = pending join"]
+        A1["batch of up to 10 agents: interfaces.md only, every field of every interface, cross-project claims pending"]
         A1 --> A2["each agent writes its return file last"]
         A2 --> A3["merge the whole returns/4a directory into map.json"]
         A3 --> A4{"validate.sh, filtered to interfaces.md"}
@@ -100,12 +100,13 @@ flowchart TD
 
     A6 -->|"yes"| BAR1[["barrier: every interfaces.md exists or is recorded failed"]]
     BAR1 --> JN["the join, once: normalize every Provided and Consumed table, merge relationships"]
-    JN --> B1
+    JN --> RM["keep the remainder: available-and-not-consumed, provided-and-not-consumed, per project"]
+    RM --> B1
 
     subgraph STEP4B ["4b · Documents — one wave"]
         direction TB
         B1["batch of up to 10 agents: overview.md, architecture.md, product.md last"]
-        B1 --> B2["each amends its own interfaces.md from the joined edges, return file last"]
+        B1 --> B2["each amends its own interfaces.md: resolves-to, shown against returned, offered against used"]
         B2 --> B3["merge the whole returns/4b directory into map.json"]
         B3 --> B4{"validate.sh, filtered to projects/"}
         B4 -->|"findings"| B5["fix before the next batch"]
@@ -204,10 +205,14 @@ composed once from the `diff/<slug>.json` statuses (table below) and both waves 
 
 *Wave 4a* writes every project's `interfaces.md` and nothing else — a self-contained reading of one
 clone that needs no other repository, which is why a mutual dependency between two services is a
-non-event here rather than a cycle to break. *The barrier* releases when every roster project has
-returned, and the orchestrator then runs the cross-repository join once, over forty derived and cited
-interface documents rather than raw greps. *Wave 4b* writes `overview.md`, `architecture.md` and
-`product.md` last, and amends each project's own `interfaces.md` from the joined edges.
+non-event here rather than a cycle to break. It is the widest-reading wave, because `interfaces.md`
+carries every field of every interface and, for a user-facing project, every page and what it shows.
+*The barrier* releases when every roster project has returned, and the orchestrator then runs the
+cross-repository join once, over forty derived and cited interface documents rather than raw greps —
+keeping the unmatched remainder on both sides, which is where "this endpoint exists and nothing calls
+it" comes from. *Wave 4b* writes `overview.md`, `architecture.md` and `product.md` last, and amends
+each project's own `interfaces.md`: the joined edges, and the cross-references between what a page
+shows and what its interfaces return.
 
 That is strictly better than the ordering it replaces, not merely faster: under a single sequential
 pass the first project resolved its calls against nothing and only the last saw a complete picture.
@@ -235,13 +240,13 @@ shas into `map.json` and rotates `next/` into `last/`, then `verify-hashes.sh` m
 proves each recorded sha is a real commit checked out on disk. Then branch first and commit. No pull
 request yet.
 
-**8 · Review.** One fresh sub-agent with clean context reviews the finished wiki against a 24-item
+**8 · Review.** One fresh sub-agent with clean context reviews the finished wiki against a 27-item
 prompt and writes nothing {D} and it stays one agent deliberately, because the defects a parallel run
 produces are seams between documents written without sight of each other, and a reviewer handed a
 slice cannot see a seam. It is told the run was parallel and handed the delegation plan, so it knows
-which documents were written blind to which others; the last seven items are the failures fan-out
-introduces. Every finding is triaged: fixed, refuted on the record, or turned into an
-open question. If anything changed, the validator and the hash verifier run again and must be clean
+which documents were written blind to which others; items 18 to 24 are the failures fan-out
+introduces, and the last three are the ways a field table passes every check and says nothing.
+Every finding is triaged: fixed, refuted on the record, or turned into an open question. If anything changed, the validator and the hash verifier run again and must be clean
 before the PR opens.
 
 ## How a diff status routes a project
@@ -264,7 +269,7 @@ Exit codes are uniform: `0` clean, `1` internal error, `2` usage, `3` findings o
 | `clone-next.sh` | 2 | discover each default branch, clone its tip, write `repo.default_branch` back |
 | `clone-last.sh` | 2 | rebuild the snapshot the documents describe; exits 0 on a first run |
 | `diff-snapshots.sh` | 2 | per-project status, changed paths, and `stale_sources`; never exits 3 |
-| `validate.sh` | 4a, 4b, 5, 7, 8 | 17 checks that `map.json` and the filesystem agree; read-only |
+| `validate.sh` | 4a, 4b, 5, 7, 8 | 19 checks that `map.json` and the filesystem agree; read-only |
 | `record-hashes.sh` | 7 | write the hash record, stamp the shas, rotate `next/` → `last/` |
 | `verify-hashes.sh` | 7 | prove every recorded sha is a real commit on disk |
 

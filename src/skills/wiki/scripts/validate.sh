@@ -378,7 +378,9 @@ required_headings_for() {
             printf '%s\n' "Modules" "Runtime units" "Data" "How a request moves through" \
                           "What this cannot show" ;;
         projects/*/interfaces.md)
-            printf '%s\n' "Provided" "Consumed" "Dynamic or unresolved" \
+            printf '%s\n' "Provided" "Consumed" "Every field that crosses" "Shared types" \
+                          "Surfaces and what they show" "Dynamic or unresolved" \
+                          "What is offered and what is used" \
                           "What this means for the graph" ;;
         projects/*/product.md)
             printf '%s\n' "What this is for" "Domain language" "Capabilities" "Journeys" \
@@ -494,5 +496,38 @@ else
     [ $((documented + skipped)) -eq "$in_scope" ] \
         || add V13 "coverage" "repos_documented + repos_skipped is $((documented + skipped)), not repos_in_scope $in_scope"
 fi
+
+# ------------------------------------------------- V18  every project declares what kind it is
+#
+# kind routes which half of interfaces.md a project is mainly there to fill, and it is the only
+# thing that tells a legitimate stated absence from a dropped section: a backend with no page
+# inventory is correct, a frontend with none is a section nobody wrote. Absent, both read the same.
+jq -r '.projects // {} | to_entries[] | "\(.key)\t\(.value.kind // "")"' "$MAP" \
+| while IFS="$(printf '\t')" read -r slug kind; do
+    [ -n "$slug" ] || continue
+    case "$kind" in
+        backend|frontend|fullstack|library|infra) ;;
+        "") add V18 "projects/$slug" "has no kind; backend, frontend, fullstack, library or infra" ;;
+        *)  add V18 "projects/$slug" "kind is \"$kind\"; not one of backend, frontend, fullstack, library, infra" ;;
+    esac
+done
+
+# --------------------------------------------- V19  nothing is still waiting on the wave-4b join
+#
+# Wave 4a writes "pending join" into the fields only the cross-repository join can settle, and wave
+# 4b is what replaces them. A document that still says it at step 7 was never amended, and it reads
+# as an honest unknown rather than as a wave that did not run - which is why the review prompt has
+# been carrying this as a manual item.
+while IFS="$(printf '\t')" read -r path id; do
+    [ -n "$path" ] || continue
+    [ -f "$WIKI/$path" ] || continue
+    case "$path" in
+        projects/*/interfaces.md) ;;
+        *) continue ;;
+    esac
+    if grep -qF 'pending join' "$WIKI/$path"; then
+        add V19 "$path" "still reads \"pending join\"; wave 4b never amended it from the join"
+    fi
+done < "$TMP/map-files"
 
 report

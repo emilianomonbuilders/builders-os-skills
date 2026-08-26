@@ -197,6 +197,12 @@ should start.
   the generator's configuration — `buf.yaml`, `openapi.yaml`, a `//go:generate` line — instead.
 - If the provider truncated a tree listing, record it. Every count derived from it is a lower
   bound and the documents that use it must say so.
+- **Record what kind of project it is** into `map.json` `projects.<slug>.kind`: `backend`,
+  `frontend`, `fullstack`, `library` or `infra`. It costs one judgement from evidence already in
+  hand — the manifests and the entrypoints — and it is what tells wave 4a which half of
+  `interfaces.md` it is mainly there to fill, and the step-8 reviewer which stated absences are
+  legitimate. A backend with no page inventory is correct; a frontend with none is a dropped
+  section, and nothing else distinguishes them.
 
 **6. Read the product signal, per repository.** The same cheap-and-wide pass, looking for a
 different thing: what this repository is *for*, and in whose words. This is the only step where
@@ -365,6 +371,7 @@ from memory, and never let a revision widen the scope without saying that it did
 | A 4a agent failed twice | Record the project as not documented. Every dependent's 4b prompt then says its target is not documented — never that the target does not exist |
 | A 4b agent returns an edge the barrier's join missed, after its neighbours were dispatched | A corrective batch for the affected projects, after the wave and before the step-5 barrier |
 | A provider truncated a tree, or a clone came back partial | Everything derived from it is a lower bound. Re-plan those units to a smaller stated scope, and have their documents say so |
+| A project has more interfaces than one agent covers in one pass | **Not** a second writer on one document — that is the rule the waves exist to protect. Give the unit a batch of its own, cut the batch size, and have it write `## Every field that crosses` one interface at a time. A unit that still cannot finish is a failed unit and is recorded as one |
 
 None of these is exotic, and the list is not closed. Each one is a run where the plan written at the
 start stopped describing the work half-way through, and the failure is always the same shape:
@@ -378,7 +385,8 @@ in flight it *is* the last message, which cannot be compacted away; once it is n
 returns directory holds the answer.
 
 - **Ten agents at a time, at most.** Fewer when a provider is rate-limiting, when the clones are
-  large, or when the machine is loaded.
+  large, when the machine is loaded, or — in wave 4a — when the projects in the batch carry a lot of
+  interfaces. 4a stopped being the cheap wave when it took on the field tables.
 - Never mix waves in one batch, and never mix a project agent with a product agent.
 - Dispatch the next batch only after the current one has returned and been merged.
 
@@ -396,7 +404,7 @@ Hand each agent six things:
 2. the previous tree, `.buildersos/wikify/clones/last/<slug>/` — only when the diff says `changed`
 3. its diff, `.buildersos/wikify/diff/<slug>.json`, with `stale_sources` filtered to the entries
    naming `interfaces.md`
-4. its `map.json` entry — slug, id, product — and the edges discovery already authored for it
+4. its `map.json` entry — slug, id, product, kind — and the edges discovery already authored for it
 5. [expected-output.md](expected-output.md)
 6. **the one-sentence offer of the product this project belongs to**, confirmed at step 3
 
@@ -404,9 +412,30 @@ Hand each agent six things:
 it will read the previous run's documents and believe they are current.
 
 Tell it: write `interfaces.md`, and nothing else. Fill `## Consumed`'s `resolves to` from the edges in
-its `map.json` entry where one exists, and `pending join` where none does. Do not open `map.json`, do
-not open `open-questions.md`, do not write into any other project's directory. Write the return file
-last.
+its `map.json` entry where one exists, and `pending join` where none does — and the whole of
+`## What is offered and what is used` reads `pending join` in this wave, because it is a
+cross-project claim and this wave has no cross-project input. Do not open `map.json`, do not open
+`open-questions.md`, do not write into any other project's directory. Write the return file last.
+
+**Most of this wave's work is now the field tables, and the prompt has to say where they stop.**
+`## Every field that crosses` covers every interface in the index, internal `pkg` included, so the
+three termination rules from [expected-output.md](expected-output.md) go in the prompt rather than
+being left to the agent's judgement: flatten nested objects to dotted paths two levels deep, promote
+anything deeper or reused to a named entry in `## Shared types` and expand it once, and name an
+external package's type without expanding it. An agent told "exhaustively" and not told where to
+stop will follow a type graph straight out of the repository.
+
+Give it the precedence order for the shape, too, because guessing it per interface is where a run
+loses a day: an OpenAPI document, a `.proto`, a GraphQL SDL, a JSON Schema, an ORM model, or a
+validator schema — zod, pydantic, class-validator — is the source and the table reproduces it;
+where nothing declares the shape, it is derived from the handler and the serializer and `source`
+says so. This is the existing generated-code rule from the other side: cite `openapi.yaml`, never
+`*_pb.go`.
+
+For a project whose `kind` is `frontend` or `fullstack`, `## Surfaces and what they show` is the
+other half of the wave and is field-level for every page: the page, how it is reached, the flow it
+belongs to, the fields it renders, and the interfaces behind it. It is an inventory, not a
+narrative — the journeys are `product.md`'s in wave 4b, and they will cite these rows.
 
 ### The barrier, and the join
 
@@ -419,6 +448,15 @@ longest common suffix and drops to `low`, fewer than two path segments never mat
 rather than picked, and a dynamic target is a finding rather than a gap. Discovery ran that join
 against raw greps of forty clones; this one runs it against forty derived and cited surfaces, which
 is strictly better evidence for the same question. Merge the result into `relationships`.
+
+**Keep the remainder.** The join matches provided surfaces against consumed ones and, before this,
+threw away everything that matched nothing. That remainder is two facts nothing else in the run can
+produce: per project, the interfaces other projects provide that it does not call, and its own
+surfaces that nothing in scope calls. Both go to wave 4b as `## What is offered and what is used`'s
+second and third tables, and the second one is where a downstream feasibility check gets "already
+possible, no backend work" — which is the reason this whole level of detail is being recorded. A
+surface with no consumer is reported as exactly that and never as dead: an external consumer, a
+private repository, or a repository outside the scope of the run all look identical from here.
 
 Running the join here rather than inside each 4b agent is what keeps wave 4b cheap: one normalization
 instead of forty agents' interpretations of one table, one place for a tie to land instead of forty
@@ -437,17 +475,30 @@ wrong, and that is a review finding rather than a race.
 Hand each agent the six things above — without the `interfaces.md` filter on the diff — plus:
 
 7. its own `interfaces.md`, which is a cited index into its own clone
-8. its resolved edges out of the merged `map.json`, and the `interfaces.md` of the projects on the
-   other end of them, whole
+8. its resolved edges out of the merged `map.json`, and from the `interfaces.md` of the projects on
+   the other end of them: the index sections whole — `## Provided`, `## Consumed`,
+   `## Dynamic or unresolved` — plus only the `### <kind> <signature>` blocks this project actually
+   consumes and the `### type:` blocks those reference. **Not the whole document.** That is what the
+   fixed `###` anchors are for: extracting a named block between two `###` lines is an `awk`
+   invocation, and handing over a counterpart's every field table instead is how a 4b agent's
+   context goes to reading contracts it will never cite
 9. one line per project for everything else, straight from `map.json` `.files[].summary`: already
    written, already short. An agent that needs a surface it cannot find there may `grep -l` across
    `wiki/projects/*/interfaces.md`. It may not read them all
 10. for any project whose 4a agent failed, that its target is **not documented** — never that the
     target does not exist
+11. the join's remainder for this project: the interfaces available in scope that it does not
+    consume, and its own surfaces that nothing consumes
 
 Tell it to write `overview.md`, then `architecture.md`, then `product.md` last, and to amend its own
-`interfaces.md` — `## Consumed`'s `resolves to` and `## What this means for the graph` — from the
-joined edges. **That amendment is not optional.** Leave it out and `architecture.md` asserts an edge
+`interfaces.md` — `## Consumed`'s `resolves to`, `## What is offered and what is used`, and
+`## What this means for the graph` — from the joined edges and the remainder handed to it in items 8
+and 11. The first of that section's three tables is the one it has to derive rather than transcribe:
+for each consumed interface and each page, which returned fields are shown, which are returned and
+not shown, and which are shown and not returned. The middle case is a feasibility answer already
+sitting in the code; the last is a finding, and it goes to `open-questions.md` through the return
+file unless the clone says outright where the value comes from. **That amendment is not
+optional.** Leave it out and `architecture.md` asserts an edge
 that the document a reader checks it against still calls unresolved, and the document is the one they
 believe. `interfaces.md` is the only file written in two waves: one writer per wave, never two at
 once. Same prohibitions — not `map.json`, not `open-questions.md`, not another project's directory.
@@ -493,8 +544,15 @@ each covering a different way this goes wrong:
 - **Say what moved.** If a document's meaning changed, its `summary` probably has to change with it.
   A summary that describes last month's code is worse than no summary, because `README.md` and
   `map.json` repeat it.
+- **A moved contract invalidates every field table derived from it.** An OpenAPI document, a
+  `.proto`, a schema, a migration or a validator in `stale_sources` means every row in
+  `## Every field that crosses` and `## Shared types` that cites it is re-derived, not re-checked.
+  This is the largest single block of citations in the wiki now, and a field table that quietly
+  describes last month's contract is worse than an absent one, because everything downstream reads
+  it as current.
 - **Split `stale_sources` by wave.** Entries naming this project's `interfaces.md` belong to wave 4a;
-  everything else belongs to 4b. Hand an agent the whole list and it edits documents its wave does
+  everything else belongs to 4b. The one exception is `## What is offered and what is used`, which
+  lives in `interfaces.md` and is 4b's — it is a cross-project claim, and 4a has no input to it. Hand an agent the whole list and it edits documents its wave does
   not own, the other wave's agent edits them again, and the result is churn presented as work —
   which the step-8 reviewer is already looking for.
 
@@ -625,7 +683,7 @@ barrier already teaches. During wave 4a every project is missing three of its fo
 `V08` will say so, which is the design and not a finding:
 
 ```sh
-scripts/validate.sh --json | jq '[.[] | select(.subject | endswith("interfaces.md"))]'   # wave 4a
+scripts/validate.sh --json | jq '[.[] | select(.subject | endswith("interfaces.md")) | select(.check != "V19")]'   # wave 4a
 scripts/validate.sh --json | jq '[.[] | select(.subject | startswith("projects/"))]'     # wave 4b
 ```
 
@@ -824,9 +882,9 @@ The prompt, ready to use:
 > **This run was parallel.** Projects were documented ten at a time in two waves: every
 > `interfaces.md` first, then a single cross-repository join, then the other three documents. Agents
 > in the same batch could not see each other's work, and no agent wrote `map.json` or
-> `open-questions.md` — the orchestrator merged their return files. The last seven items below are
-> the failures that arrangement introduces, and the delegation plan is what tells you which documents
-> were written blind to which others.
+> `open-questions.md` — the orchestrator merged their return files. Of the list that follows,
+> items 18 to 24 are the failures that arrangement introduces, and the delegation plan is what
+> tells you which documents were written blind to which others.
 >
 > Work through this list. Each item is a failure this skill has seen before, not a matter of taste:
 >
@@ -870,9 +928,10 @@ The prompt, ready to use:
 > 19. a `files` entry with no document on disk, or a document on disk with no entry — a return file
 >     dropped rather than merged. `V02` and `V03` catch it mechanically; your job is to check it was
 >     answered by writing the document, not by editing the map to match a stale return
-> 20. an `interfaces.md` whose `## Consumed` still reads `pending join`, or still calls a call
->     unresolved, while `map.json` holds a resolved edge for it — or the reverse. Wave 4b never
->     amended what the join settled, and the document is the one a reader believes
+> 20. an `interfaces.md` whose `## Consumed` still reads `pending join`, or whose
+>     `## What is offered and what is used` does, or that still calls a call unresolved while
+>     `map.json` holds a resolved edge for it — or the reverse. Wave 4b never amended what the join
+>     settled, and the document is the one a reader believes
 > 21. an edge in one project's `## Consumed` with nothing matching in the other project's
 >     `## Provided`, or the reverse. Nobody reconciles by reading any more, so the join is the only
 >     thing that would have caught it
@@ -884,6 +943,15 @@ The prompt, ready to use:
 >     read the first; now nothing does, and nothing mechanical catches it
 > 24. a project counted in `coverage.repos_documented` whose wave-4b return is absent — a project
 >     that got its interfaces and nothing else, counted as documented
+> 25. a `what it means` cell that restates the field name — "`currency` — the currency". A table of
+>     those reads exactly like a documented contract and carries nothing. It is item 16's failure
+>     one level down, and like item 16 nothing mechanical catches it
+> 26. an interface in `## Provided` or `## Consumed` with no `### <kind> <signature>` block under
+>     `## Every field that crosses`, or a page whose `fields shown` was never diffed against what
+>     its interfaces return — the index grew and the detail did not follow
+> 27. a `shown and not returned` row recorded and left there. The field is client-computed,
+>     fabricated, or arriving from something nobody documented, and each of those is a question or a
+>     gap rather than a cell in a table
 >
 > Return: findings ranked most severe first, each naming the file, the rule broken, and the evidence
 > you checked. Then a **What I could not check** section. A reviewer that reports only what it

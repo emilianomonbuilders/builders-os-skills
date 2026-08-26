@@ -256,6 +256,14 @@ observation about an unwired handler. Which call is missing is the project docum
 `gaps.md` cites it. This file is the most technical of the three and `V16` still applies to it:
 naming the exact call here is precisely the job it is supposed to delegate downward.
 
+**Two of its sections now read a fact instead of inferring one.** `## Surface nobody calls` reads
+the `Provided and not consumed` table of each project's `interfaces.md`, computed once at the
+barrier join rather than guessed at from the absence of an edge. And `## Promises the product does
+not keep` gains a species it could not previously see: a page that shows nothing for data its
+backend already returns, and a page showing a field that nothing returns. Both are still stated as
+what happens to a person — which field it was is the project document's business, and `V16` applies
+here exactly as it always did.
+
 ---
 
 ## Projects
@@ -281,7 +289,10 @@ projects/<project-slug>/
 │     sources  paths inside this project's clone
 │     body     ## Modules                     internal boundaries and what each is responsible for
 │              ## Runtime units               containers, functions, cron jobs, workers
-│              ## Data                        what is persisted, who owns it, what is sensitive
+│              ## Data                        the declared model, one table per entity: attribute |
+│                                             type | nullable | default | relation | sensitivity |
+│                                             what it means | source — plus which entities this
+│                                             project owns and which it only reads
 │              ## How a request moves through one trace per entrypoint, and where it can fail
 │              ## What this cannot show       shallow clone, truncated tree, generated code
 │
@@ -291,7 +302,18 @@ projects/<project-slug>/
 │     sources  paths inside this project's clone
 │     body     ## Provided                    table: kind | signature | auth | source
 │              ## Consumed                    table: kind | target | resolves to | confidence | source
+│              ## Every field that crosses    one ### block per interface in the index above,
+│                                             headed `### <kind> <signature>`: table direction |
+│                                             field | type | required | constraint | what it
+│                                             means | source
+│              ## Shared types                `### type: <Name>` blocks, the same table without
+│                                             direction — expanded once, referenced thereafter
+│              ## Surfaces and what they show table: page or screen | how it is reached | flow it
+│                                             belongs to | fields shown | interfaces behind it |
+│                                             source
 │              ## Dynamic or unresolved       calls whose target cannot be read statically
+│              ## What is offered and what is used  amended in wave 4b: shown against returned,
+│                                             available and not consumed, provided and not consumed
 │              ## What this means for the graph  which edges in wiki.architecture came from here
 │
 └── product.md ────────────────────────────────────────────────────────────────────
@@ -317,7 +339,8 @@ projects/<project-slug>/
 in a wave of its own, for every project, before any other project document exists. The edges it
 records are what the cross-repository join at the wave barrier resolves, and what
 `wiki.architecture` is built from. It is then **amended** in the second wave — `## Consumed`'s
-`resolves to` and `## What this means for the graph`, filled in from the joined edges. It is the one
+`resolves to`, `## What is offered and what is used`, and `## What this means for the graph`, all
+filled in from what the join settled. It is the one
 file written across two waves: one writer per wave, never two at once, and an unamended one leaves
 `architecture.md` asserting an edge that the document a reader checks it against still calls
 unresolved.
@@ -336,6 +359,78 @@ ten connections are both `concurrency`, and comparing them reports a conflict th
 `inbound-sla` for a limit this project imposes on callers, `outbound-call` for one it is subject
 to; the difference is what lets `gaps.md` spot a caller giving up before the callee promises to
 answer.
+
+### Every field that crosses, and where it stops
+
+`## Provided` and `## Consumed` are the index: one row per interface, and nothing about what the
+interface carries. What it carries is the point of this document for anyone downstream asking
+whether a product change is feasible with what already exists. Knowing there is a charge surface
+does not say whether a charge has a currency, an idempotency key, or no partial-refund field at all,
+and that is the whole question. The information itself lives in the two sections below the index.
+
+**`## Every field that crosses` is one `###` block per interface named in the index**, headed
+`### <kind> <signature>` — `### http POST /v2/charges`, `### event order.created`. That heading is a
+fixed anchor rather than prose, because wave 4b hands one project selected blocks of another's
+document and extracting them between two `###` lines has to be mechanical. Each block holds one
+table:
+
+| Column | Holds |
+|---|---|
+| `direction` | `in` or `out`. Both in one table, so an interface is one block rather than two |
+| `field` | the wire name, dotted for nesting — `customer.address.country` |
+| `type` | the declared type, or the name of a `## Shared types` entry |
+| `required` | `yes`, `no`, or `conditional` with the condition named |
+| `constraint` | enum values, length, range, format, default — whatever the declaration states |
+| `what it means` | what the field is for, to a person. Not a restatement of its name |
+| `source` | the file and lines that declare it |
+
+Every interface in the index gets a block, internal `pkg` interfaces included. Three rules are what
+make "every" finite instead of unbounded:
+
+- **Flatten to dotted paths, two levels deep.** Deeper than that, recursive, or reused across
+  interfaces, and the type becomes a named entry in `## Shared types` referenced from the `type`
+  column. A shared type is expanded once per project: expanding the same user object under thirty
+  interfaces is how this document becomes the codebase with a table around it.
+- **A field whose type belongs to an external package is named and cited, never expanded.** The
+  dependency is a fact about this project. The package's internals are not.
+- **Cite the declaration and reproduce it; derive only where nothing declares.** An OpenAPI
+  document, a `.proto`, a GraphQL SDL, a JSON Schema, an ORM model, or a validator schema — zod,
+  pydantic, class-validator — is the `source`, and this is the existing "never treat generated code
+  as intent" rule seen from the other side: cite `openapi.yaml`, never `*_pb.go`. Where nothing
+  declares the shape, derive it from the handler and the serializer and say so in `source`. A
+  derived field table and a declared one must not look the same.
+
+**`what it means` is the column this section fails at.** "`currency` — ISO-4217 code the charge
+settles in; the ledger rejects one that disagrees with the account's" is a row. "`currency` — the
+currency" is a restated identifier with a citation on it, and a table of those reads exactly like a
+documented contract to everything downstream. It is the failure `## Domain language` already names,
+one level down, and nothing mechanical catches either of them.
+
+### Surfaces, and what a page does with what it is handed
+
+**`## Surfaces and what they show` asks the same question of a user-facing project**: what crosses
+to a person. One row per page or screen — the page, how it is reached, the flow it belongs to, the
+fields it renders, the interfaces behind it, and the source. Field-level, every page. A project with
+no user surface keeps the heading and states the absence and what was searched, like every other
+section here.
+
+It is a mechanical inventory and it stops there. `prj.<slug>.product`'s `## Journeys` owns the
+narrative — per actor: entry, steps, outcome, and where it dead-ends — and cites these rows instead
+of re-deriving them. `product.md` is written after this section exists, so it can. Two documents
+describing the same pages in the same words is the duplication this split exists to prevent.
+
+**`## What is offered and what is used` is filled in wave 4b**, and reads `pending join` until then,
+exactly as `## Consumed`'s `resolves to` does. It is the only cross-project claim in the file, and
+it holds three tables:
+
+| Table | Holds | Why it earns its place |
+|---|---|---|
+| Shown against returned | per consumed interface and page: returned and shown, returned and not shown, **shown and not returned** | The middle row is a feasibility answer sitting in the codebase — the data already arrives and nobody rendered it. The last is a finding: the field is client-computed, fabricated, or coming from something nobody documented |
+| Available and not consumed | interfaces other projects in scope provide that this one does not call | "Already possible, no backend work" is the most useful sentence a feasibility check can return, and nothing in this wiki could produce it before |
+| Provided and not consumed | this project's own surfaces that nothing in scope calls | The same fact from the provider's side, and what `prd.<slug>.gaps`'s `## Surface nobody calls` reads instead of inferring |
+
+All three come out of the barrier join, which already normalizes every `## Provided` against every
+`## Consumed` to resolve edges and, before this, discarded the unmatched remainder on both sides.
 
 ### `product.md` is where the product vocabulary is minted
 
@@ -402,6 +497,7 @@ there is no second state directory to keep in sync.
     "payments-api": {
       "id": "prj.payments-api",
       "product": "checkout",
+      "kind": "backend",
       "repo": {
         "provider": "github",
         "url": "git@github.com:acme/payments-api.git",
@@ -436,6 +532,7 @@ there is no second state directory to keep in sync.
 |---|---|---|
 | `products` | product slug → its id and the projects that deliver it | the product-to-project edge, curated by a human, never inferred from a call graph |
 | `projects` | project slug → its id, its product, and the repo it was read from | `repo.sha` is what every project-level `sources` entry resolves against |
+| `projects.<slug>.kind` | `backend`, `frontend`, `fullstack`, `library` or `infra`, read at discovery | Which of `interfaces.md`'s sections carries the weight here. A backend whose `## Surfaces and what they show` states an absence is correct; a frontend whose does is a section that was dropped, and this field is the only thing that tells the two apart |
 | `repo.default_branch` | the branch the tip was taken from | Discovered per repository, never assumed. A repository whose default is `master`, `develop` or `trunk` would otherwise be read at the wrong branch, or at one that does not exist |
 | `repo.baseline_sha` | the commit the previous run described | What this run diffed against, `null` on a first run. It makes a published wiki self-describing about its own increment |
 | `relationships` | one entry per cross-project edge, identified by `from` + `to` + `kind` + `detail` | the interdependency map. Authored during discovery, resolved once by the orchestrator at the wave-4a barrier from what the agents returned, rendered as `wiki.architecture`. Two agents returning the same edge produce one entry, and nothing checks that |

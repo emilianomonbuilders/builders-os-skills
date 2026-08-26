@@ -1,6 +1,6 @@
 ---
 name: wikify
-description: Traverses every repository in an organization and builds or refreshes a centralized markdown wiki at two altitudes - per-project engineering docs with every claim cited to a line of code, and product docs derived from them: what the organization offers, who for, what a person can do today, and what the code shows being built next. Use when the user wants to document a whole organization or portfolio, build a company knowledge base, understand what a portfolio actually offers as products, map inter- and intra-project architecture, generate product context for other agents, audit which projects implement which capabilities, find broken or undocumented integrations between services, or resync a generated wiki after code changes. Trigger on "document all our repos", "org-wide architecture docs", "what does our portfolio actually do", "build a wiki from our GitHub org", "map our portfolio", or on GitHub, GitLab or Azure DevOps mentioned with documentation. Do not use to write a single README or release notes.
+description: Traverses every repository in an organization and builds or refreshes a centralized markdown wiki at two altitudes - per-project engineering docs with every claim cited to a line of code, down to every field that crosses each interface and what every page shows, and product docs derived from them: what the organization offers, who for, what a person can do today, and what the code shows being built next. Use when the user wants to document a whole organization or portfolio, build a company knowledge base, understand what a portfolio actually offers as products, map inter- and intra-project architecture, generate product context for other agents, audit which projects implement which capabilities, find broken or undocumented integrations between services, check whether a product change is feasible with the data and surfaces that already exist, or resync a generated wiki after code changes. Trigger on "document all our repos", "org-wide architecture docs", "what does our portfolio actually do", "build a wiki from our GitHub org", "map our portfolio", or on GitHub, GitLab or Azure DevOps mentioned with documentation. Do not use to write a single README or release notes.
 compatibility: Requires git 2.27+ and jq 1.6+, plus a provider CLI per scope - gh, glab, or az with the azure-devops extension - each authenticated read-only. Installs missing CLIs only after asking.
 ---
 
@@ -8,8 +8,9 @@ compatibility: Requires git 2.27+ and jq 1.6+, plus a provider CLI per scope - g
 
 Build a markdown wiki from every repository in an organization.
 
-`projects/` describes each repository — how it is built and what it does — with every claim pointing
-at a file in a clone at a pinned commit. `products/` and `portfolio.md` describe what the
+`projects/` describes each repository — how it is built and what it does, down to every field that
+crosses every interface and everything each page shows — with every claim pointing at a file in a
+clone at a pinned commit. `products/` and `portfolio.md` describe what the
 organization *offers*: who each product is for, what a person can accomplish with it today, and what
 the code shows is being built next. They are derived from the project documents and cite them.
 `map.json` is the meta model that ties every file to every other one.
@@ -127,6 +128,12 @@ Each of these is a failure that has already happened in tools of this kind.
 - **"Manage \<noun\>" is not a capability.** It is a resource and a verb, and a table of them is the
   data model with a product label on it. The capability is what a person was trying to get done, in
   the words that product's own copy uses for it.
+
+- **A field table of restated identifiers is a contract nobody wrote down.** `interfaces.md`
+  records every field that crosses every interface, and the column that carries the value is
+  `what it means`. "`currency` — the currency" is the identifier again with a citation on it, and a
+  table of those reads to everything downstream exactly like a documented contract. It is the
+  "Manage \<noun\>" failure one altitude down, and nothing mechanical catches either.
 
 - **Never write a source line the tooling did not produce.** A `path:lines` entry comes from a real
   search hit, never from memory. A recalled line number is a plausible integer pointing at nothing,

@@ -34,7 +34,7 @@ scripts/clone-last.sh
 scripts/diff-snapshots.sh
 
 # at every barrier, read filtered - see below
-scripts/validate.sh --json | jq '[.[] | select(.subject | endswith("interfaces.md"))]'  # wave 4a
+scripts/validate.sh --json | jq '[.[] | select(.subject | endswith("interfaces.md")) | select(.check != "V19")]'  # wave 4a
 scripts/validate.sh --json | jq '[.[] | select(.subject | startswith("projects/"))]'    # wave 4b, step 5
 
 # closing
@@ -210,8 +210,10 @@ Something is genuinely lost here and it is worth naming: the old advice was to r
 few project agents, because a finding caught after two projects is a two-minute fix while the same
 finding caught after forty means every agent since has been working against a wiki that was already
 wrong. Under waves there is no "after a few" — there is the barrier. What compensates is that wave
-4a is the cheapest wave, writing one document per project, so the blast radius of a finding caught
-at its barrier is one document per project rather than four.
+4a still writes one document per project, so the blast radius of a finding caught at its barrier is
+one document per project rather than four. It is no longer the *cheap* wave — the field tables moved
+most of the reading into it — but it remains the narrow one, which is the property that matters
+here.
 
 ### What it checks, and why each check exists
 
@@ -236,6 +238,8 @@ this list.
 | `V14` | `<repo-root>/scripts/last-clones-hashes.sh` is missing or holds no `<project> <sha>` lines | The clones are gitignored, so this file is the only committed route back to the commits the wiki cites. Absent, every citation names a commit nobody can obtain |
 | `V15` | A project is missing from the record, its hash disagrees with `repo.sha`, or the record names a project `map.json` does not have | Two independent records of one fact. A disagreement means one was fabricated or half-updated, and this check is what makes keeping both worthwhile |
 | `V16` | A document under `products/`, or `portfolio.md`, uses the code's vocabulary — an HTTP verb with a path, a `/v1`-style fragment, a source file path, or the words `endpoint`, `route`, `handler`, `middleware`, `CRUD` | The product altitude exists to say what a person can do and whether it works. Written in verbs and paths it becomes a component inventory in which every sentence is true and the product is absent — the one failure here that survives a careful review, because there is nothing to disagree with. Scope is deliberately narrow: `architecture.md` is meant to be technical and `README.md` quotes project summaries verbatim. `API`, `API key`, `webhook`, `SDK`, `agent` and `environment` stay legal, because plenty of products sell exactly those |
+| `V18` | A project's `map.json` `kind` is absent, or is not `backend`, `frontend`, `fullstack`, `library` or `infra` | It is what tells a legitimate stated absence from a dropped section. `interfaces.md` keeps `## Every field that crosses` and `## Surfaces and what they show` whatever the project is, and a backend that states the second one is empty is correct while a frontend that states the same is a section nobody wrote. Without `kind` the two are the same document |
+| `V19` | A `projects/*/interfaces.md` still contains `pending join` | Wave 4a writes it into every field only the cross-repository join can settle, and wave 4b is what replaces it. Left in, it reads as an honest unknown rather than as a wave that never amended anything — the review prompt carried this as a manual item for exactly as long as nothing checked it. Expectedly red at the wave-4a barrier, like `V08`, and filtered there |
 | `V17` | A required `##` section is absent from a document | `V08` makes "nothing to report" and "nobody got to it" distinguishable for files; this does it for the sections inside them. Under context pressure the first thing an agent drops is a section nothing checks, which is how a naming rule that had been written down for months was satisfied to the letter and lost in substance. A section with nothing in it states the absence and what was searched |
 
 ### What it does not check
@@ -249,6 +253,10 @@ Named here because a check nobody built reads exactly like one that passed:
   `V17` catches a missing section. Neither can tell whether the paragraph under
   `## What this product is` describes an offer or lists the components that make it. A document can
   pass both and still be an inventory; that is what the step 8 review is for.
+- **That a field table is complete, or that `what it means` says anything.** Nothing counts the
+  `### <kind> <signature>` blocks against the rows in `## Provided` and `## Consumed`, because an
+  interface legitimately named two ways would fail it, and nothing can tell "the currency" from a
+  description. Both are step-8 review items, next to the `## Domain language` failure they repeat.
 - **That the prose is true.** Nothing can. What the checks buy is that every claim has an address a
   reviewer can follow, and that the addresses resolve. The step 8 review is the answer to the rest.
 - **Staleness against the provider.** `generated_at` and `repo.sha` are recorded; comparing them to
@@ -262,12 +270,16 @@ Named here because a check nobody built reads exactly like one that passed:
   and not about the output. A project carrying all four documents whose second-wave agent never
   returned looks exactly like one that finished.
 
-**`V08` is expectedly red between the waves, and this is the most likely misfire of the whole
-arrangement.** Wave 4a writes only `interfaces.md`, so at its barrier every project is missing three
+**`V08` and `V19` are expectedly red between the waves, and `V08` is the most likely misfire of the
+whole arrangement.** Wave 4a writes only `interfaces.md`, so at its barrier every project is missing three
 of its four documents and `V08` reports each one. That is the design, in the same way the step-5
 barrier's product findings are the design. Filter it out and read the rest. **Do not answer it by
 writing the missing documents:** three empty files per project with the right headings pass `V02`,
 `V03`, `V07` and `V17`, and the run then ships forty projects' worth of documents nobody wrote.
+`V19` is red there for the same kind of reason and has the opposite remedy: `pending join` is
+precisely what wave 4a is supposed to have written, so the filter drops it at that barrier and it
+must be clean by step 7. Answering it early by deleting the marker is worse than leaving it — the
+section then looks amended and is not.
 
 Two checks gain a second meaning under fan-out, which is worth knowing when one fires:
 
