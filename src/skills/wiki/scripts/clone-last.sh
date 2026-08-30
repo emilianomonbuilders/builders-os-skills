@@ -15,6 +15,10 @@
 # The record is parsed, never sourced. It is a .sh so a human can read and source it, but this
 # script will not execute a file someone may have edited.
 #
+# A project whose repo.source is "local" is reported and skipped: no remote holds its snapshot,
+# so a baseline that is not already on disk cannot be rebuilt from anywhere, and that project
+# simply gets a full pass. A local run does not need this script at all.
+#
 # Exit codes: 0 every recorded commit is on disk, 1 internal error, 2 usage, 3 one or more
 # baselines could not be rebuilt.
 #
@@ -24,7 +28,7 @@ set -u
 
 WIKI="wiki"; ONLY=""; JSON=0
 
-usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -77,6 +81,16 @@ while IFS="$(printf '\t')" read -r slug sha; do
         continue
     fi
 
+    # A local project's baseline is the previous run's snapshot, rotated into place by
+    # record-hashes.sh. There is no remote holding that commit, so there is nothing to rebuild
+    # from - and calling that "unreachable" would exit 3 over the ordinary state of a local run.
+    # Gone from disk means a full pass for that project, which diff-snapshots.sh already routes.
+    if [ "$(jq -r --arg s "$slug" '.projects[$s].repo.source // ""' "$MAP")" = "local" ]; then
+        printf '%s\t%s\tlocal-baseline\tsnapshot came from a local folder; nothing to rebuild from\n' \
+            "$slug" "$sha" >> "$RESULTS"
+        continue
+    fi
+
     url=$(jq -r --arg s "$slug" '.projects[$s].repo.url // ""' "$MAP")
     if [ -z "$url" ]; then
         printf '%s\t%s\tbaseline-unreachable\tno repo.url in map.json\n' "$slug" "$sha" >> "$RESULTS"
@@ -118,8 +132,9 @@ else
 fi
 
 lost=$(awk -F'\t' '$3 == "baseline-unreachable"' "$RESULTS" | wc -l | tr -d ' ')
+local_n=$(awk -F'\t' '$3 == "local-baseline"' "$RESULTS" | wc -l | tr -d ' ')
 [ "$JSON" -eq 1 ] || {
-    echo "clone-last.sh: $(awk -F'\t' '$3 != "baseline-unreachable"' "$RESULTS" | wc -l | tr -d ' ') baselines ready, $lost unreachable."
+    echo "clone-last.sh: $(awk -F'\t' '$3 != "baseline-unreachable" && $3 != "local-baseline"' "$RESULTS" | wc -l | tr -d ' ') baselines ready, $lost unreachable, $local_n local."
     [ "$lost" -eq 0 ] || echo "clone-last.sh: an unreachable baseline is a full pass for that project, not a silent one."
 }
 [ "$lost" -eq 0 ] || exit 3

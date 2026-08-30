@@ -48,13 +48,18 @@ flowchart TD
 
     subgraph STEP2 ["2 · Discovery"]
         direction TB
-        D1["enumerate non-archived repos per provider"]
-        D1 --> D2["write the map.json skeleton"]
-        D2 --> D3["clone-next.sh"]
+        D1{"remote scope, or a local folder?"}
+        D1 -->|"remote"| D1a["enumerate non-archived repos per provider"]
+        D1 -->|"folder"| D1b["copy-local.sh --list — root-level folders only"]
+        D1a --> D2["write the map.json skeleton"]
+        D1b --> D2
+        D2 -->|"remote"| D3["clone-next.sh"]
+        D2 -->|"folder"| D3b["copy-local.sh — copy each folder, seal it as one commit"]
         D3 --> D4["clone-last.sh"]
         D4 -.->|"no scripts/last-clones-hashes.sh"| D4a["exits 0 — every project is a first-run"]
         D4 --> D5["diff-snapshots.sh"]
         D4a --> D5
+        D3b -->|"clone-last.sh is not run: a folder has no baseline to rebuild"| D5
         D5 --> D6["read intra-repo architecture, then the product signal"]
         D6 --> D7{"an outbound call has two plausible targets?"}
         D7 -->|"yes"| D8{{"ask, and record the answer in map.json"}}
@@ -182,15 +187,21 @@ the orchestrator waits on, never a human gate. Red is a hard stop with nothing w
 ## The eight steps
 
 **1 · Preflight.** Six gates, all hard stops: locate self (and refuse to run against the skill's own
-source repo), report tool versions, verify auth and scope per provider, ask once for everything that
-cannot be derived, and get `.buildersos/` into `.gitignore` *before* any clone. Partial access to a
-scope is a stop, not a smaller census. The sixth gate is the first-run/refresh split: if
+source repo), report tool versions, verify auth and scope per provider — or, for a local folder, that
+the path exists and is neither the host repository nor inside it — ask once for everything that
+cannot be derived, and get `.buildersos/` into `.gitignore` *before* any clone or copy. Partial
+access to a scope is a stop, not a smaller census. The sixth gate is the first-run/refresh split: if
 `wiki/map.json` exists it is read and reported before anything is written.
 
-**2 · Discovery.** Enumerate, write the `map.json` skeleton, then run the three scripts in order —
+**2 · Discovery.** Enumerate, write the `map.json` skeleton, then run the scripts in order —
 `clone-next.sh` clones each repository at the tip of its discovered default branch, `clone-last.sh`
 rebuilds the snapshot the existing documents describe from the committed hash record, and
-`diff-snapshots.sh` compares the two trees and names the citations that went stale. Then read each
+`diff-snapshots.sh` compares the two trees and names the citations that went stale. From a local
+folder, `copy-local.sh` replaces both clone steps: it copies each root-level folder of the path the
+user gave and seals it into a one-commit repository, which is what lets `diff-snapshots.sh` and
+everything after it work unchanged on sources that were never repositories. `clone-last.sh` is not
+run in a local run — no remote holds a sealed snapshot, so its baseline is the previous run's
+snapshot or nothing. Then read each
 repository's architecture and product signal and resolve inter-repository calls. Discovery ends with
 a complete `map.json` skeleton and a diff per project, before a single document is written.
 
@@ -268,6 +279,7 @@ Exit codes are uniform: `0` clean, `1` internal error, `2` usage, `3` findings o
 |---|---|---|
 | `clone-next.sh` | 2 | discover each default branch, clone its tip, write `repo.default_branch` back |
 | `clone-last.sh` | 2 | rebuild the snapshot the documents describe; exits 0 on a first run |
+| `copy-local.sh` | 2 | the other way in: census a folder, copy each root-level project, seal it |
 | `diff-snapshots.sh` | 2 | per-project status, changed paths, and `stale_sources`; never exits 3 |
 | `validate.sh` | 4a, 4b, 5, 7, 8 | 19 checks that `map.json` and the filesystem agree; read-only |
 | `record-hashes.sh` | 7 | write the hash record, stamp the shas, rotate `next/` → `last/` |

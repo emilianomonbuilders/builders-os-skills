@@ -499,6 +499,7 @@ there is no second state directory to keep in sync.
       "product": "checkout",
       "kind": "backend",
       "repo": {
+        "source": "remote",
         "provider": "github",
         "url": "git@github.com:acme/payments-api.git",
         "default_branch": "trunk",
@@ -533,6 +534,9 @@ there is no second state directory to keep in sync.
 | `products` | product slug → its id and the projects that deliver it | the product-to-project edge, curated by a human, never inferred from a call graph |
 | `projects` | project slug → its id, its product, and the repo it was read from | `repo.sha` is what every project-level `sources` entry resolves against |
 | `projects.<slug>.kind` | `backend`, `frontend`, `fullstack`, `library` or `infra`, read at discovery | Which of `interfaces.md`'s sections carries the weight here. A backend whose `## Surfaces and what they show` states an absence is correct; a frontend whose does is a section that was dropped, and this field is the only thing that tells the two apart |
+| `repo.source` | `remote` or `local` — which path produced this snapshot | It routes the scripts: `clone-next.sh` and `clone-last.sh` skip a `local` project, because there is no remote behind it to clone or rebuild from. It is also what tells a reader whether `repo.sha` is a commit somebody else can obtain |
+| `repo.local_path` | the folder a `local` snapshot was copied from | The only address a local snapshot has. Its sha is a content hash of a sealed copy and no remote holds it, so without this path there is nothing to go back to |
+| `repo.excluded` | the patterns left out of a `local` copy | A copy takes the folder whole unless the user excludes something. What was left out is stated as a list and a count, because source the run never saw is an incompleteness like any other |
 | `repo.default_branch` | the branch the tip was taken from | Discovered per repository, never assumed. A repository whose default is `master`, `develop` or `trunk` would otherwise be read at the wrong branch, or at one that does not exist |
 | `repo.baseline_sha` | the commit the previous run described | What this run diffed against, `null` on a first run. It makes a published wiki self-describing about its own increment |
 | `relationships` | one entry per cross-project edge, identified by `from` + `to` + `kind` + `detail` | the interdependency map. Authored during discovery, resolved once by the orchestrator at the wave-4a barrier from what the agents returned, rendered as `wiki.architecture`. Two agents returning the same edge produce one entry, and nothing checks that |
@@ -577,6 +581,13 @@ waiting to be written against it.
 
 `last` is rebuilt from `<repo-root>/scripts/last-clones-hashes.sh` whenever it is missing, which is
 what makes an incremental run possible on a machine that has never seen this wiki before.
+
+**Only for `remote` projects.** A `local` snapshot was sealed out of a folder, so its recorded commit
+exists nowhere but the copy that produced it: the baseline is the previous run's snapshot, rotated
+into `last/` by `record-hashes.sh`, and it can be kept but never rebuilt. A local project whose
+`last/` tree is gone is `baseline-unreachable` and gets a full pass. `repo.local_path` is what a
+reader follows instead of a remote, and `repo.sha` is a content hash: the same folder always seals to
+the same sha, so an unchanged `repo.sha` does mean the source did not move.
 
 ### The return files
 

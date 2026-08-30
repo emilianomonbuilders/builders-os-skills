@@ -8,6 +8,9 @@
 # rather than assuming one, and clones its tip into .buildersos/wikify/clones/next/<slug>.
 # The discovered branch is written back into map.json as repo.default_branch.
 #
+# A project whose repo.source is "local" is skipped, not failed: its snapshot is copied from a
+# folder by copy-local.sh, and there is no remote here to clone.
+#
 # Assuming "main" is how a repository whose default is master, develop or trunk gets cloned at
 # a branch that does not exist - or, worse, at one that does and is stale.
 #
@@ -22,7 +25,7 @@ set -u
 
 WIKI="wiki"; ONLY=""; JSON=0
 
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -71,11 +74,22 @@ discover_branch_via_cli() { # provider slug
     esac
 }
 
+# Fields are separated by US (\037), not by a tab: a tab is IFS whitespace, so `read` collapses
+# runs of them and an empty field in the middle silently shifts every field after it left.
 jq -r '.projects // {} | to_entries[]
-       | [.key, (.value.repo.url // ""), (.value.repo.provider // "")] | @tsv' "$MAP" \
-| while IFS="$(printf '\t')" read -r slug url provider; do
+       | [.key, (.value.repo.url // ""), (.value.repo.provider // ""), (.value.repo.source // "")]
+       | join("\u001f")' "$MAP" \
+| while IFS="$(printf '\037')" read -r slug url provider source; do
     [ -n "$slug" ] || continue
     [ -z "$ONLY" ] || [ "$ONLY" = "$slug" ] || continue
+
+    # A project whose snapshot came from a local folder has no remote to clone. copy-local.sh
+    # owns it, and reporting it as a failure here would exit 3 over a project that is fine.
+    if [ "$source" = "local" ]; then
+        printf '%s\t\t\tlocal\tsnapshot comes from a local folder; copy-local.sh owns it\n' \
+            "$slug" >> "$RESULTS"
+        continue
+    fi
 
     if [ -z "$url" ]; then
         printf '%s\t\t\tclone-failed\tno repo.url in map.json\n' "$slug" >> "$RESULTS"
@@ -128,5 +142,6 @@ fi
 
 failed=$(awk -F'\t' '$4 == "clone-failed"' "$RESULTS" | wc -l | tr -d ' ')
 cloned=$(awk -F'\t' '$4 == "cloned"' "$RESULTS" | wc -l | tr -d ' ')
-[ "$JSON" -eq 1 ] || echo "clone-next.sh: $cloned cloned, $failed failed."
+local_n=$(awk -F'\t' '$4 == "local"' "$RESULTS" | wc -l | tr -d ' ')
+[ "$JSON" -eq 1 ] || echo "clone-next.sh: $cloned cloned, $failed failed, $local_n local."
 [ "$failed" -eq 0 ] || exit 3

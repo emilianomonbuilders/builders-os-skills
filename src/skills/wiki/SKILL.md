@@ -21,8 +21,14 @@ organization sells. The product altitude is written in the words the product's o
 recognize, and `scripts/validate.sh` fails the run when it is not.
 
 Everything it writes lives under `<repo-root>/wiki/`, so generated documentation never mixes with
-the host repository's own files. Re-runs are incremental: each one re-clones every repository, diffs
-it against the snapshot the wiki already describes, and edits only what moved.
+the host repository's own files. Re-runs are incremental: each one takes a fresh snapshot of every
+repository, diffs it against the snapshot the wiki already describes, and edits only what moved.
+
+The snapshot comes from one of two places, and the rest of the run cannot tell them apart. Either an
+organization on GitHub, GitLab or Azure DevOps, cloned by `clone-next.sh`; or **one local folder the
+user points at**, whose root-level folders are copied by `copy-local.sh` and sealed into a commit.
+Only the folders at the root of that path are projects — everything below one is that project's own
+content, however deep and whatever it resembles.
 
 The wiki is read by **other agents that will never see this skill**, so it carries its own
 entrypoint: `wiki/README.md` explains how to read it, and `wiki/map.json` is machine-readable.
@@ -59,7 +65,7 @@ dedupe rule, and the ledger is the returns directory, which is `ls`.
 
 ```
 - [ ] 1  Preflight   where am I, what is installed, what am I authorized to see
-- [ ] 2  Discovery   enumerate, clone both, diff them, map the architecture and the product signal
+- [ ] 2  Discovery   enumerate, snapshot both, diff them, map the architecture and the product signal
 - [ ] 3  Taxonomy    group projects into products, and name what each one offers
 - [ ] 4a Interfaces  every project at once, ten agents at a time - interfaces.md and nothing else
 - [ ] 4b Documents   barrier, the join, then every project again - overview, architecture, product
@@ -69,14 +75,14 @@ dedupe rule, and the ledger is the returns directory, which is `ls`.
 - [ ] 8  Review      a fresh agent reviews adversarially; then the PR
 ```
 
-Six scripts do the parts that must not be improvised — `clone-next.sh`, `clone-last.sh`,
-`diff-snapshots.sh`, `record-hashes.sh`, `verify-hashes.sh`, `validate.sh`. Run them; a commit hash
-or a coverage number you type instead is well-formed and wrong.
+Seven scripts do the parts that must not be improvised — `clone-next.sh`, `clone-last.sh`,
+`copy-local.sh`, `diff-snapshots.sh`, `record-hashes.sh`, `verify-hashes.sh`, `validate.sh`. Run
+them; a commit hash or a coverage number you type instead is well-formed and wrong.
 
 Steps 1 and 2 are the ones that decide whether the run is worth anything, and
 [references/workflow.md](references/workflow.md) expands both. In short: stop rather than proceed on
 partial access or a missing tool, ask for what you cannot derive, get `.buildersos/` into
-`.gitignore` before cloning anything, and finish discovery with a complete `wiki/map.json` skeleton
+`.gitignore` before cloning or copying anything, and finish discovery with a complete `wiki/map.json` skeleton
 and a diff per project before writing a single document.
 
 Step 3 is the cheapest step and the one that decides whether the output is product documentation at
@@ -98,9 +104,9 @@ told what that something is.
 └── projects/<slug>/    overview.md  architecture.md  interfaces.md  product.md
 ```
 
-A fixed set of files, three frontmatter fields on each — `id`, `summary`, `sources`. The clones live
-at `.buildersos/wikify/clones/{last,next}/<slug>` and are gitignored, so the commit each document was
-generated from is recorded in `<repo-root>/scripts/last-clones-hashes.sh`. That record and one
+A fixed set of files, three frontmatter fields on each — `id`, `summary`, `sources`. The snapshots
+live at `.buildersos/wikify/clones/{last,next}/<slug>` and are gitignored, so the commit each document
+was generated from is recorded in `<repo-root>/scripts/last-clones-hashes.sh`. That record and one
 `.gitignore` line are the only things this skill **commits** outside `wiki/`. The run's own working
 state lives beside the clones and is thrown away with them: `diff/` per project, `returns/<wave>/`
 where each agent leaves what the orchestrator merges, and `delegation-plan.md`, the roster and the
@@ -176,6 +182,20 @@ Each of these is a failure that has already happened in tools of this kind.
   anything holding a `wiki/map.json`, and `buildersos-helper-skills`. Without this, the second run
   starts documenting the documentation.
 
+- **A local snapshot's `repo.sha` is a content hash, not a commit anyone else holds.** A folder
+  copied by `copy-local.sh` is sealed into a fresh one-commit repository, which is what lets the
+  diff, the record and the verifier work on a source that was never a repository. The sha is stable
+  — the same folder seals to the same sha, so an unchanged `repo.sha` really does mean nothing moved
+  — but no remote has it, and `git fetch` will never produce it. Say where the snapshot came from in
+  `README.md`, and keep `repo.local_path` in `map.json`: that path is the only address it has.
+
+- **A local project's baseline cannot be rebuilt, only kept.** `clone-last.sh` reconstructs a remote
+  baseline from the committed record; there is no equivalent for a folder, because the folder only
+  ever holds its present state. The baseline is the previous run's snapshot, rotated into place by
+  `record-hashes.sh`. Clear `.buildersos/`, or move to another machine, and every local project is
+  `baseline-unreachable` and gets a full pass. That is the correct outcome and it is not free —
+  a full pass over forty projects is the whole run again.
+
 - **A tie is never resolved by picking the first candidate.** Two plausible providers for one call
   means the answer is unknown: list both and ask. The usual cause is a service and the starter kit
   it was seeded from, which expose byte-identical routes.
@@ -199,7 +219,9 @@ Each of these is a failure that has already happened in tools of this kind.
 
 ## Dependencies
 
-`git` 2.27+ (shallow and partial clone), `jq` 1.6+, and one of `gh`, `glab`, or `az` with the
-`azure-devops` extension per scope — the provider CLI is for enumeration only; branch discovery and
-cloning are plain git. No Python or Node runtime: the scripts are POSIX shell and run under `dash` as
-well as `bash`.
+`git` 2.27+ (shallow and partial clone) and `jq` 1.6+ always. For a remote scope, one of `gh`,
+`glab`, or `az` with the `azure-devops` extension per scope — the provider CLI is for enumeration
+only; branch discovery and cloning are plain git. **A local-folder run needs no provider CLI, no
+authentication and no network at all**; it additionally needs `tar` with `--exclude`, which both
+bsdtar and GNU tar have. No Python or Node runtime: the scripts are POSIX shell and run under `dash`
+as well as `bash`.

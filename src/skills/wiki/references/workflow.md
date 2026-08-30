@@ -6,7 +6,7 @@ agents with a hard barrier between them, and the barrier — not the order the a
 
 ```
 - [ ] 1  Preflight   where am I, what is installed, what am I authorized to see
-- [ ] 2  Discovery   enumerate, clone both, diff them, map the architecture and the product signal
+- [ ] 2  Discovery   enumerate, snapshot both, diff them, map the architecture and the product signal
 - [ ] 3  Taxonomy    group projects into products, and name what each one offers
 - [ ] 4a Interfaces  every project at once, ten agents at a time - interfaces.md and nothing else
 - [ ] 4b Documents   barrier, the join, then every project again - overview, architecture, product
@@ -79,21 +79,27 @@ remote.
 - If a repository being traversed contains this skill's own files, or a `wiki/map.json` from a
   previous run, exclude it. Without that, the second run starts documenting the documentation.
 
-**2. Tools.** Check each and report the version found:
+**2. Which source, and its tools.** There are two ways sources reach this run, and gates 2 to 4
+differ between them. A **remote scope** is an organization on GitHub, GitLab or Azure DevOps. A
+**local folder** is one directory the user points at, whose root-level folders are the projects. A
+run can mix them, per project; most do not.
+
+Check each and report the version found:
 
 ```sh
 git --version    # 2.27+, for partial and shallow clone
 jq --version     # 1.6+
+tar --version    # local folders only; --exclude, which bsdtar and GNU tar both have
 gh --version     # GitHub scopes
 glab --version   # GitLab scopes
 az --version     # Azure DevOps scopes, with the azure-devops extension
 ```
 
-Only the provider CLIs for the scopes actually in play are required. When something is missing,
-print the exact install command and **ask before running it** — installing software is a side
-effect the user owns, not a detail to absorb.
+Only the provider CLIs for the scopes actually in play are required, and **a local-folder run needs
+none of them**. When something is missing, print the exact install command and **ask before running
+it** — installing software is a side effect the user owns, not a detail to absorb.
 
-**3. Auth and scope.** Being installed is not being authorized:
+**3. Auth and scope, or the folder.** For a remote scope, being installed is not being authorized:
 
 ```sh
 gh auth status                              # and: gh repo list ORG --limit 1
@@ -105,19 +111,25 @@ az account show                             # and: az repos list --org URL --pro
 that looks complete and is not, which is worse than producing nothing. If a scope errors, stop and
 report which scope and which error.
 
-**4. Ask for what is missing — once.** You need: the provider(s), the org / group / Azure project
-scope, and confirmation that this repository is the one to write the wiki into. If any of it is
-unknown, ask for all of it in one prompt rather than interrogating the user step by step. Do not infer an organization from a git remote, and do not
-guess a scope from a repository name.
+For a local folder there is nothing to authorize and nothing to reach. Confirm the path exists, and
+that it is neither the host repository nor inside it — a wiki built from the repository it is written
+into documents its own output. `copy-local.sh` refuses both, but the run should not get that far.
 
-**5. `.gitignore` before any clone.** `.buildersos/` must be ignored:
+**4. Ask for what is missing — once.** For a remote scope you need: the provider(s), the org / group
+/ Azure project scope, and confirmation that this repository is the one to write the wiki into. For a
+local folder you need: the path, and that same confirmation. If any of it is unknown, ask for all of
+it in one prompt rather than interrogating the user step by step. Do not infer an organization from a
+git remote, do not guess a scope from a repository name, and do not guess the folder — a plausible
+path that is not the one they meant produces a complete wiki of the wrong sources.
+
+**5. `.gitignore` before any clone or copy.** `.buildersos/` must be ignored:
 
 ```sh
 grep -qx '.buildersos/' .gitignore || printf '.buildersos/\n' >> .gitignore
 ```
 
-This is a safety gate, not tidiness. A clone puts another team's proprietary source inside this
-repository, and a commit vendors it into the history permanently, where removing it is a rewrite.
+This is a safety gate, not tidiness. A clone or a copy puts another team's proprietary source inside
+this repository, and a commit vendors it into the history permanently, where removing it is a rewrite.
 If the line cannot be added, stop.
 
 **6. Is this a refresh?** If `wiki/map.json` exists, read it first and report, before writing anything:
@@ -140,20 +152,49 @@ glab repo list --group GROUP --per-page 100
 az repos list --org https://dev.azure.com/ORG --project NAME
 ```
 
-Present the census: repository count, languages, how many were archived and excluded, and anything
-that errored. **A scope that failed contributes zero repositories, not fewer repositories.** Say
-which scope failed rather than reporting the count that did come back.
+From a local folder, the same step is one script, and it is the only thing that decides what a
+project is:
 
-**2. Write the map skeleton.** One entry per repository under `projects`, carrying `repo.provider`
-and `repo.url`. Nothing else yet: the shas and the default branches are written by scripts, from
-clones, because a commit hash a language model types is well-formed and wrong.
+```sh
+scripts/copy-local.sh --from DIR --list --json
+```
 
-**3. Clone both snapshots.**
+**Only the folders at the root of `DIR` are projects.** Everything below one of them is that
+project's content, however deep and whatever it resembles — a `services/` directory holding six
+subdirectories is one project with six subdirectories in it, not six projects, and a monorepo is one
+project. Do not second-guess this by looking inside for something that "is really" a repository:
+the rule is the rule, and the script enumerates one level for exactly that reason.
+
+Present the census either way: project count, languages, how many were archived or refused and why,
+and anything that errored. **A scope that failed contributes zero repositories, not fewer
+repositories.** Say which scope failed rather than reporting the count that did come back. From a
+folder, the refusals are part of the census — a directory holding a `wiki/map.json`, or this skill's
+own source, is reported as refused, never silently absent.
+
+**2. Write the map skeleton.** One entry per project under `projects`. For a remote scope it carries
+`repo.provider` and `repo.url`; for a local folder, `repo.local_path`, the path `--list` reported.
+Nothing else yet: the shas, the default branches and `repo.source` are written by scripts, from the
+snapshots, because a commit hash a language model types is well-formed and wrong.
+
+**3. Take both snapshots.** From remotes:
 
 ```sh
 scripts/clone-next.sh    # the tip of each default branch  -> clones/next/<slug>
 scripts/clone-last.sh    # the commit the wiki describes    -> clones/last/<slug>
 ```
+
+From a local folder, one command, and **`clone-last.sh` is not run — not here, not ever, in a
+local run**:
+
+```sh
+scripts/copy-local.sh --from DIR    # copy each project, seal it  -> clones/next/<slug>
+```
+
+There is nothing for `clone-last.sh` to do: no remote holds a local snapshot's commit, so a baseline
+is not something that can be rebuilt, only kept. `clones/last/` is whatever the previous run's
+`record-hashes.sh` rotated into place. If it is gone — a fresh machine, a cleared `.buildersos/` —
+those projects are `baseline-unreachable` and get a full pass, which is correct and is not cheap.
+Say so in the shape report at step 4 rather than letting a full re-run look like an incremental one.
 
 `next` is what this run analyzes. `last` is the state the documents on disk already describe, and it
 exists so this run can tell what moved. `clone-next.sh` **discovers** each repository's default
@@ -167,6 +208,12 @@ after someone cleared `.buildersos/`, it rebuilds the entire baseline from that 
 run there is no record, it says so, and every project gets a full pass.
 
 Both clone at `--depth 1`, which is enough because the comparison below reads trees, not history.
+
+`copy-local.sh` copies each folder whole and seals it with `git init && git add -A && git commit`, so
+a source that was never a repository still presents as one to everything downstream. The seal is
+deterministic — the same folder produces the same sha — and that sha is a content hash no remote
+holds. Nothing is pruned from a copy by default; `--exclude PAT` is available and whatever it drops
+is counted and recorded in `repo.excluded`, to be stated rather than absorbed.
 
 **4. Diff them, and report the run's shape.**
 

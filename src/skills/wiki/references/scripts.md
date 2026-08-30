@@ -1,6 +1,6 @@
 # Scripts
 
-Six scripts. Everything else this skill does is judgment, and a shell script is a bad place to keep
+Seven scripts. Everything else this skill does is judgment, and a shell script is a bad place to keep
 judgment — an earlier version had seventeen of them, most doing arithmetic that only existed because
 many agents wrote to one artifact at once.
 
@@ -14,13 +14,18 @@ this change added no script and changed none.
 scripts/
 ├── clone-next.sh       discover each default branch, clone its tip  -> clones/next/
 ├── clone-last.sh       rebuild the snapshot the wiki describes       -> clones/last/
+├── copy-local.sh       the other way in: copy a folder of sources    -> clones/next/
 ├── diff-snapshots.sh   what moved between them, and which citations went stale
 ├── record-hashes.sh    write down which commit each document was generated from
 ├── verify-hashes.sh    prove those hashes are real commits
 └── validate.sh         does map.json describe the wiki that is actually on disk?
 ```
 
-**Two directories are called `scripts/`.** The six above are the **skill's**, installer-managed,
+`clone-next.sh` and `copy-local.sh` are alternatives, not a sequence: one fills `clones/next/` from
+an organization's remotes, the other from one folder on disk. Everything downstream of `clones/next/`
+is identical either way, and that is the whole design — see `copy-local.sh` below.
+
+**Two directories are called `scripts/`.** The seven above are the **skill's**, installer-managed,
 never edited in a target repo. `<repo-root>/scripts/last-clones-hashes.sh` is the **host
 repository's**: generated output, committed, and the only file this skill writes outside `wiki/`
 besides one `.gitignore` line.
@@ -28,9 +33,14 @@ besides one `.gitignore` line.
 ## Run order
 
 ```sh
-# discovery
+# discovery, from an organization's remotes
 scripts/clone-next.sh          # after the map skeleton has provider + url per project
 scripts/clone-last.sh
+scripts/diff-snapshots.sh
+
+# discovery, from one folder of local sources - clone-last.sh is not run, and never is
+scripts/copy-local.sh --from DIR --list      # the census: what is a project in there
+scripts/copy-local.sh --from DIR             # after the map skeleton has local_path per project
 scripts/diff-snapshots.sh
 
 # at every barrier, read filtered - see below
@@ -46,7 +56,7 @@ scripts/verify-hashes.sh       # must exit 0
 Every script takes `--wiki DIR`, defaulting to `./wiki`, and derives the repository root as its
 parent. Exit codes are uniform: `0` clean, `1` internal error, `2` usage, `3` findings or failures.
 `--json` gives machine-readable output where it makes sense. Requirements: `git`, `jq` 1.6+, POSIX
-`awk`. No Python, no Node.
+`awk`, and — for `copy-local.sh` only — `tar` with `--exclude`. No Python, no Node.
 
 ---
 
@@ -75,6 +85,10 @@ It refuses to clone at all until `.buildersos/` is in `.gitignore`. A clone puts
 source inside this repository, and a commit vendors it into the history permanently, where removing
 it is a rewrite rather than a revert.
 
+A project whose `repo.source` is `local` is reported `local` and skipped — `copy-local.sh` owns it
+and there is no remote here to clone. Without that, a run with any local project in it reports each
+one `no repo.url in map.json` and exits 3 over projects that are fine.
+
 ## `clone-last.sh [--wiki DIR] [--only SLUG] [--json]`
 
 **What it does.** Reads `<repo-root>/scripts/last-clones-hashes.sh` and reconciles
@@ -93,6 +107,71 @@ it, but a script that executes a file someone may have edited is a different kin
 `baseline-unreachable` and exits 3. "No baseline" and "baseline lost" are different facts, and a lost
 one means that project gets a full pass this run rather than a diff nobody can compute.
 
+A project whose `repo.source` is `local` is reported `local-baseline` and skipped, and is **not**
+counted toward that exit 3. Its snapshot was sealed from a folder, so no remote holds the recorded
+commit and there is nothing anywhere to rebuild from: its baseline is the previous run's snapshot,
+which `record-hashes.sh` rotated into `clones/last/`, or it is gone. A local-only run does not call
+this script at all; the skip is what keeps a mixed run — some projects remote, some local — honest.
+
+## `copy-local.sh --from DIR [--list] [--wiki DIR] [--only SLUG] [--exclude PAT]... [--json]`
+
+**What it does.** The other way into `clones/next/`. Instead of an organization and its remotes, the
+user hands over **one folder holding all the sources**, and each project is copied out of it rather
+than cloned. `--list` is the census; without it the script copies.
+
+**Only the folders at the root of `--from` are projects.** Enumeration is `DIR/*/`, one level, with
+no `find`, no `-maxdepth` and no descent — there is deliberately no code path by which a nested
+folder becomes a project. Everything inside a project folder is that project's own content, however
+deep and whatever it resembles: a `services/` directory holding six subdirectories is one project
+containing six subdirectories, not six projects. A monorepo is one project.
+
+**The seal, which is what makes the rest of the skill work unchanged.** The folders are not expected
+to be git repositories — no remote, no history, nothing to fetch. So each copy is sealed:
+
+```sh
+git init && git add -A && git commit      # inside clones/next/<slug>
+```
+
+The destination is then a genuine repository whose `HEAD` tree is exactly the folder that was
+analyzed, and `diff-snapshots.sh`, `record-hashes.sh`, `verify-hashes.sh` and `validate.sh` `V14`/
+`V15` all work on it with no change and no network. Without the seal a copied folder has no `.git`,
+which `diff-snapshots.sh` reads as `clone-failed` and `record-hashes.sh` as a missing clone — the
+project drops out of the run and the only trace is a coverage number nobody reads.
+
+**The seal is deterministic.** Fixed identity, fixed date, fixed message, so the commit sha is a
+function of the tree alone. The same folder seals to the same sha next run, which makes an unchanged
+`repo.sha` a real statement that nothing moved rather than an artifact of the clock. It also means
+the sha is a content hash and **no remote holds it**: `repo.local_path` is the only address a local
+snapshot has, and `map.json` keeps it for that reason.
+
+**What is copied: the project folder, whole.** Nothing is pruned by name — no `node_modules`, `dist`,
+`build` or `vendor` list deciding what the wiki is allowed to see, because a folder inside a project
+is project content by definition. The one thing always left behind is `.git`, at the root or nested,
+and it is metadata rather than content: dropping a nested one keeps that checkout's files visible as
+ordinary files instead of collapsing them into a gitlink the seal would record and no agent could
+read.
+
+The escape hatch is the user's: `--exclude PAT`, repeatable. Whatever it drops is reported as a count
+and recorded in `repo.excluded`, so a document can state what the run did not see. Because nothing is
+pruned by default, the copy reports files and bytes per project and warns past ~20k files or ~200MB,
+naming the largest directories in the source — a warning, not a failure. The user asked for the
+folder; the script's job is to say what that costs, not to overrule it.
+
+**What it refuses, and says so.** A candidate that is the host repository, holds a `wiki/map.json`,
+is named `buildersos-helper-skills`, or carries an installed copy of this skill is reported with its
+reason rather than dropped — without this, the second run documents its own output. Two folders that
+slug to one name fail the run naming both paths, because one of them would otherwise be silently
+lost. A `local_path` pointing outside `--from` is a `copy-failed`, since a generated file a human can
+edit is how a run quietly reads something nobody put in scope. And like `clone-next.sh`, it refuses
+to copy anything until `.buildersos/` is in `.gitignore`.
+
+| Status | Meaning |
+|---|---|
+| `copied` | copied and sealed; the sha is in the report |
+| `empty` | the folder holds no files — an empty project is a finding, not a document |
+| `copy-failed` | no such directory, outside `--from`, or `tar` failed |
+| `seal-failed` | the copy landed but `git init`/`commit` did not; the partial copy is removed |
+
 ## `diff-snapshots.sh [--wiki DIR] [--only SLUG] [--json]`
 
 **What it does.** Compares `clones/last/<slug>` against `clones/next/<slug>` and writes
@@ -109,6 +188,11 @@ git -C clones/next/<slug> ls-tree -r HEAD
 Same path with a different blob sha is `M`; present on one side only is `A` or `D`. Renames surface
 as an add plus a delete, which is not a loss: a renamed file invalidates its citations exactly as a
 modified one does.
+
+**This script needed no change to support local sources, and that is the point of sealing them.** A
+tree listing cannot tell a sealed copy from a clone, so a folder that was never a repository diffs
+by exactly the same code path — and because the seal commits everything in the folder, there is no
+tracked/untracked distinction left for the comparison to miss.
 
 **What each `status` means for the agent that reads it:**
 
@@ -152,6 +236,10 @@ remove the ability rather than to warn against using it. The timestamp goes the 
 
 A project whose `next` clone is missing keeps its previous recorded hash untouched, and the script
 exits 3 naming it. A failed clone cannot quietly rewrite the record.
+
+For a local project, the rotation at the end is not an optimization — it is the only baseline that
+will ever exist. Nothing can rebuild one from a folder, so `clones/last/` surviving between runs is
+what makes the next local run incremental rather than complete.
 
 ## `verify-hashes.sh [--wiki DIR] [--json]`
 
